@@ -1,0 +1,6 @@
+{
+  "name": "BayRoute",
+  "description": "Offline wholesale warehouse UPC barcode scanner, searchable shelf/endcap locator, 6-wheel cart queue, and shortest-path floor map router.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
