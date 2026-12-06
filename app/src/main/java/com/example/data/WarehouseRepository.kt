@@ -1,32 +1,43 @@
 package com.example.data
 
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import com.example.data.local.CartReturnEntity
 import com.example.data.local.CartReturnWithItem
 import com.example.data.local.DEFAULT_WAREHOUSE_MAP_ID
 import com.example.data.local.WarehouseDao
 import com.example.data.local.WarehouseItemEntity
 import com.example.data.local.WarehouseMapEntity
-import com.example.data.local.WarehouseSeedCatalog
+import com.example.data.local.WarehouseSeedLoader
 import com.example.data.model.GridPoint
 import com.example.data.model.StartZone
 import com.example.data.preferences.CartPreferences
 import com.example.data.preferences.CartUserSettings
+import com.example.routing.FloorplanDetectionResult
+import com.example.routing.FloorplanImageAnalyzer
 import com.example.routing.WarehouseFloorLayout
 import com.example.routing.WarehouseFloorplan
 import com.example.scanner.BarcodeCodec
+import java.io.File
+import java.io.FileOutputStream
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 enum class CatalogSeedOption(val label: String, val description: String) {
-    EMPTY("Empty Catalog", "Start fresh and scan/add items for this location"),
-    SAMPLE_CLUB("Seed Sample Club SKUs", "Pre-load 52 wholesale items mapped onto this layout"),
-    CLONE_ACTIVE("Clone Current Warehouse", "Copy all items & shelf tags from the active warehouse"),
+    EMPTY("Blank Custom Map", "Start clean with customizable zones, aisles, departments & zero test data"),
+    CLONE_ACTIVE("Clone Current Warehouse", "Copy catalog items, departments & location data from active map"),
+    SAMPLE_CLUB("Load Debug JSON Seed", "Populate sample test layout & 52 SKUs from debug JSON file"),
 }
 
 class WarehouseRepository(
     private val dao: WarehouseDao,
     private val preferences: CartPreferences,
+    private val context: Context? = null,
 ) {
     val allMaps: Flow<List<WarehouseMapEntity>> = dao.observeAllMaps()
     val mapItemCounts: Flow<Map<Long, Int>> = dao.observeMapItemCounts().map { list ->
@@ -34,29 +45,45 @@ class WarehouseRepository(
     }
     val userSettings: Flow<CartUserSettings> = preferences.settingsFlow
 
+    fun isDebugSeedAvailable(): Boolean {
+        return context?.let { WarehouseSeedLoader.isDebugSeedAvailable(it) } ?: false
+    }
+
     suspend fun ensureSeeded() {
         val now = System.currentTimeMillis()
         if (dao.countMaps() == 0) {
-            val defaultLayout = WarehouseFloorplan.defaultLayout
-            dao.insertMapIgnore(
-                WarehouseMapEntity(
-                    id = DEFAULT_WAREHOUSE_MAP_ID,
-                    name = "Main Wholesale Club #104",
-                    storeCode = "CLUB-104",
-                    gridWidth = defaultLayout.gridWidth,
-                    gridHeight = defaultLayout.gridHeight,
-                    layoutJson = WarehouseFloorplan.encodeLayout(defaultLayout),
-                    createdAt = now,
-                    updatedAt = now,
-                ),
-            )
-            dao.insertAllIgnore(
-                WarehouseSeedCatalog.initialItems.map { it.copy(mapId = DEFAULT_WAREHOUSE_MAP_ID) },
-            )
-        } else if (dao.getMapById(DEFAULT_WAREHOUSE_MAP_ID) != null && dao.countItemsForMap(DEFAULT_WAREHOUSE_MAP_ID) == 0) {
-            dao.insertAllIgnore(
-                WarehouseSeedCatalog.initialItems.map { it.copy(mapId = DEFAULT_WAREHOUSE_MAP_ID) },
-            )
+            val debugSeed = context?.let { WarehouseSeedLoader.loadDebugSeed(it) }
+            if (debugSeed != null) {
+                dao.insertMapIgnore(
+                    WarehouseMapEntity(
+                        id = DEFAULT_WAREHOUSE_MAP_ID,
+                        name = debugSeed.mapName,
+                        storeCode = debugSeed.storeCode,
+                        gridWidth = debugSeed.layout.gridWidth,
+                        gridHeight = debugSeed.layout.gridHeight,
+                        layoutJson = WarehouseFloorplan.encodeLayout(debugSeed.layout),
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                )
+                dao.insertAllIgnore(
+                    debugSeed.items.map { it.toEntity(DEFAULT_WAREHOUSE_MAP_ID) },
+                )
+            } else {
+                val blankLayout = WarehouseFloorplan.blankLayout
+                dao.insertMapIgnore(
+                    WarehouseMapEntity(
+                        id = DEFAULT_WAREHOUSE_MAP_ID,
+                        name = "Main Warehouse",
+                        storeCode = "WH-01",
+                        gridWidth = blankLayout.gridWidth,
+                        gridHeight = blankLayout.gridHeight,
+                        layoutJson = WarehouseFloorplan.encodeLayout(blankLayout),
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                )
+            }
         }
 
         val currentPrefId = preferences.settingsFlow.first().activeMapId
@@ -78,13 +105,46 @@ class WarehouseRepository(
         cloneFromMapId: Long? = null,
     ): Long {
         val now = System.currentTimeMillis()
+        val debugSeed = if (catalogSeedOption == CatalogSeedOption.SAMPLE_CLUB) {
+            context?.let { WarehouseSeedLoader.loadDebugSeed(it) }
+        } else {
+            null
+        }
+
+        val effectiveLayout = if (catalogSeedOption == CatalogSeedOption.SAMPLE_CLUB && debugSeed != null) {
+            val seedLayout = debugSeed.layout
+            if (layout.zones.isEmpty()) {
+                WarehouseFloorplan.scaleLayout(seedLayout, layout.gridWidth, layout.gridHeight)
+            } else {
+                layout.copy(
+                    customZoneTypes = layout.customZoneTypes.ifEmpty { seedLayout.customZoneTypes },
+                    standardAisleTags = layout.standardAisleTags.ifEmpty { seedLayout.standardAisleTags },
+                    departments = layout.departments.ifEmpty { seedLayout.departments },
+                )
+            }
+        } else if (catalogSeedOption == CatalogSeedOption.CLONE_ACTIVE) {
+            val sourceMap = cloneFromMapId?.let { dao.getMapById(it) }
+            val sourceLayout = sourceMap?.let { WarehouseFloorplan.decodeLayout(it.layoutJson) }
+            if (sourceLayout != null) {
+                layout.copy(
+                    customZoneTypes = layout.customZoneTypes.ifEmpty { sourceLayout.customZoneTypes },
+                    standardAisleTags = layout.standardAisleTags.ifEmpty { sourceLayout.standardAisleTags },
+                    departments = layout.departments.ifEmpty { sourceLayout.departments },
+                )
+            } else {
+                layout
+            }
+        } else {
+            layout
+        }
+
         val newMapId = dao.insertMap(
             WarehouseMapEntity(
                 name = name.trim(),
-                storeCode = storeCode.trim().ifEmpty { "CLUB-NEW" }.uppercase(),
-                gridWidth = layout.gridWidth,
-                gridHeight = layout.gridHeight,
-                layoutJson = WarehouseFloorplan.encodeLayout(layout),
+                storeCode = storeCode.trim().ifEmpty { "WH-NEW" }.uppercase(),
+                gridWidth = effectiveLayout.gridWidth,
+                gridHeight = effectiveLayout.gridHeight,
+                layoutJson = WarehouseFloorplan.encodeLayout(effectiveLayout),
                 createdAt = now,
                 updatedAt = now,
             ),
@@ -93,26 +153,25 @@ class WarehouseRepository(
         val seededItems: List<WarehouseItemEntity> = when (catalogSeedOption) {
             CatalogSeedOption.EMPTY -> emptyList()
             CatalogSeedOption.SAMPLE_CLUB -> {
-                WarehouseSeedCatalog.initialItems.map { item ->
+                debugSeed?.items?.map { seedItem ->
                     val coords = WarehouseFloorplan.suggestCoordinates(
-                        layout = layout,
-                        aisle = item.aisle,
-                        positionType = item.positionType,
-                        department = item.department,
+                        layout = effectiveLayout,
+                        aisle = seedItem.aisle,
+                        positionType = seedItem.positionType,
+                        departmentName = seedItem.department,
                     )
-                    item.copy(
-                        mapId = newMapId,
+                    seedItem.toEntity(newMapId).copy(
                         gridX = coords.x,
                         gridY = coords.y,
                         updatedAt = now,
                     )
-                }
+                } ?: emptyList()
             }
             CatalogSeedOption.CLONE_ACTIVE -> {
                 val sourceId = cloneFromMapId ?: DEFAULT_WAREHOUSE_MAP_ID
                 dao.getAllItemsForMap(sourceId).map { item ->
                     val safeCoords = WarehouseFloorplan.nearestWalkable(
-                        layout = layout,
+                        layout = effectiveLayout,
                         target = GridPoint(item.gridX, item.gridY),
                     )
                     item.copy(
@@ -129,6 +188,56 @@ class WarehouseRepository(
             dao.insertAllIgnore(seededItems)
         }
         return newMapId
+    }
+
+    suspend fun copyFloorplanBackgroundImage(mapId: Long, sourceUri: Uri): String? = withContext(Dispatchers.IO) {
+        val ctx = context ?: return@withContext null
+        runCatching {
+            val dir = File(ctx.filesDir, "floorplans").apply { mkdirs() }
+            // Clean previous floorplan background files for this map
+            dir.listFiles { file -> file.name.startsWith("bg_map_${mapId}_") }?.forEach { it.delete() }
+
+            val targetFile = File(dir, "bg_map_${mapId}_${System.currentTimeMillis()}.jpg")
+            val decoded = ctx.contentResolver.openInputStream(sourceUri)?.use { stream ->
+                BitmapFactory.decodeStream(stream)
+            } ?: return@runCatching null
+
+            // Cap image size cleanly at 1600px max dimension for crisp rendering & low memory
+            val maxDim = maxOf(decoded.width, decoded.height)
+            val scaledBitmap = if (maxDim > 1600) {
+                val scale = 1600f / maxDim
+                Bitmap.createScaledBitmap(
+                    decoded,
+                    (decoded.width * scale).toInt().coerceAtLeast(1),
+                    (decoded.height * scale).toInt().coerceAtLeast(1),
+                    true,
+                ).also {
+                    if (it != decoded) decoded.recycle()
+                }
+            } else {
+                decoded
+            }
+
+            FileOutputStream(targetFile).use { out ->
+                scaledBitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+            }
+            scaledBitmap.recycle()
+            targetFile.absolutePath
+        }.getOrNull()
+    }
+
+    suspend fun analyzeFloorplanImage(
+        imagePath: String,
+        gridWidth: Int,
+        gridHeight: Int,
+        sensitivity: Float = 0.55f,
+    ): FloorplanDetectionResult? = withContext(Dispatchers.Default) {
+        FloorplanImageAnalyzer.analyzeBitmapFile(
+            imagePath = imagePath,
+            gridWidth = gridWidth,
+            gridHeight = gridHeight,
+            sensitivity = sensitivity,
+        )
     }
 
     suspend fun updateMapMetadata(mapId: Long, name: String, storeCode: String) {
@@ -153,7 +262,6 @@ class WarehouseRepository(
                 updatedAt = now,
             ),
         )
-        // Ensure existing items in this map snap to valid walkable cells if zones moved/resized
         val existingItems = dao.getAllItemsForMap(mapId)
         existingItems.forEach { item ->
             if (!WarehouseFloorplan.isWalkable(layout, item.gridX, item.gridY)) {

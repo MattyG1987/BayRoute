@@ -127,6 +127,7 @@ fun CartScreen(
                     stopsCount = 0,
                     totalUnits = 0,
                     estimatedMinutes = 0,
+                    resumedFromItemName = null,
                     progress = 0f,
                     startZone = startZone,
                     coldPriorityFirst = coldPriorityFirst,
@@ -248,11 +249,28 @@ fun CartScreen(
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Text(
-                                        text = "~${routePlan.estimatedMinutes} min loop",
+                                        text = "~${routePlan.estimatedMinutes} min route",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
                                 }
+                            }
+                        }
+
+                        routePlan.resumedFromItemName?.let { prevItem ->
+                            Surface(
+                                color = ReturnEmeraldBgLight,
+                                contentColor = ReturnEmerald,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = "Next leg resumes from: $prevItem",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
 
@@ -364,6 +382,7 @@ fun CartScreen(
                     stopsCount = routePlan.stops.size,
                     totalUnits = totalUnits,
                     estimatedMinutes = routePlan.estimatedMinutes,
+                    resumedFromItemName = routePlan.resumedFromItemName,
                     progress = progress,
                     startZone = startZone,
                     coldPriorityFirst = coldPriorityFirst,
@@ -397,6 +416,7 @@ fun CartScreen(
                     stopsCount = routePlan.stops.size,
                     totalUnits = totalUnits,
                     estimatedMinutes = routePlan.estimatedMinutes,
+                    resumedFromItemName = routePlan.resumedFromItemName,
                     progress = progress,
                     startZone = startZone,
                     coldPriorityFirst = coldPriorityFirst,
@@ -510,6 +530,7 @@ private fun CartSummaryHeader(
     stopsCount: Int,
     totalUnits: Int,
     estimatedMinutes: Int,
+    resumedFromItemName: String?,
     progress: Float,
     startZone: StartZone,
     coldPriorityFirst: Boolean,
@@ -596,9 +617,15 @@ private fun CartSummaryHeader(
                                 modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = "~$estimatedMinutes min optimal loop",
+                                text = if (resumedFromItemName != null) {
+                                    "~$estimatedMinutes min from ${resumedFromItemName.take(14)}"
+                                } else {
+                                    "~$estimatedMinutes min optimal route"
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }

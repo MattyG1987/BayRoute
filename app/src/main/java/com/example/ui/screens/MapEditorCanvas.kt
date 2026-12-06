@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -16,6 +17,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -25,10 +27,12 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.WarehouseItemEntity
+import com.example.data.model.ElementOrientation
 import com.example.data.model.GridPoint
 import com.example.routing.WarehouseFloorLayout
 import com.example.routing.ZoneKind
@@ -38,14 +42,16 @@ import com.example.ui.theme.ReturnEmerald
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.WarehouseAmber
 import com.example.ui.theme.WarehouseNavy
+import java.io.File
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 enum class EditorTool(val label: String) {
     SELECT("Select / Edit"),
-    ADD_ZONE("Draw Zone"),
+    ADD_ZONE("Draw Element"),
     ADD_AISLE("Aisle Label"),
     PIN_ITEM("Pin Item"),
 }
@@ -110,12 +116,22 @@ fun MapEditorCanvas(
     var dragStartCell by remember { mutableStateOf<GridPoint?>(null) }
     var dragEndCell by remember { mutableStateOf<GridPoint?>(null) }
 
+    val backgroundBitmap = remember(layout.backgroundImagePath) {
+        val path = layout.backgroundImagePath ?: return@remember null
+        val file = File(path)
+        if (!file.exists()) return@remember null
+        runCatching {
+            BitmapFactory.decodeFile(path)?.asImageBitmap()
+        }.getOrNull()
+    }
+
     val isDark = MaterialTheme.colorScheme.background.red < 0.2f
     val floorBg = if (isDark) Color(0xFF0E151D) else Color(0xFFE7ECF2)
     val walkwayColor = if (isDark) Color(0xFF17212C) else Color(0xFFFAFCFE)
     val gridLineColor = if (isDark) Color(0xFF28394B) else Color(0xFFD0DAE5)
     val rackColor = if (isDark) Color(0xFF2B3D50) else Color(0xFF33475B)
     val rackStrokeColor = if (isDark) Color(0xFF47607A) else Color(0xFF1B2B3A)
+    val wallColor = if (isDark) Color(0xFF526275) else Color(0xFF1E293B)
     val coolerColor = if (isDark) Color(0xFF0E3954) else Color(0xFFCAE9FA)
     val freezerColor = if (isDark) Color(0xFF122C54) else Color(0xFFD6E4FF)
     val bakeryColor = if (isDark) Color(0xFF4A2E14) else Color(0xFFFFECD2)
@@ -226,8 +242,18 @@ fun MapEditorCanvas(
             cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
         )
 
+        // Optional Floorplan Reference Background Image
+        if (backgroundBitmap != null) {
+            drawImage(
+                image = backgroundBitmap,
+                dstOffset = IntOffset(tr.originX.roundToInt(), tr.originY.roundToInt()),
+                dstSize = IntSize(tr.boardWidth.roundToInt().coerceAtLeast(1), tr.boardHeight.roundToInt().coerceAtLeast(1)),
+                alpha = layout.backgroundOpacity.coerceIn(0.08f, 0.92f),
+            )
+        }
+
         // Perimeter non-walkable border cells shaded subtly
-        val wallTint = rackStrokeColor.copy(alpha = 0.22f)
+        val wallTint = rackStrokeColor.copy(alpha = 0.24f)
         drawRect(color = wallTint, topLeft = Offset(tr.originX, tr.originY), size = Size(tr.boardWidth, tr.cellSize))
         drawRect(
             color = wallTint,
@@ -241,14 +267,14 @@ fun MapEditorCanvas(
             size = Size(tr.cellSize, tr.boardHeight),
         )
 
-        // Editor Grid Lines (clearly visible so placement is easy)
+        // Editor Grid Lines
         for (gx in 1 until layout.gridWidth) {
             val xPos = tr.originX + gx * tr.cellSize
             drawLine(
                 color = gridLineColor,
                 start = Offset(xPos, tr.originY),
                 end = Offset(xPos, tr.originY + tr.boardHeight),
-                strokeWidth = if (gx % 4 == 0) 1.4f else 0.75f,
+                strokeWidth = if (gx % 4 == 0) 1.35f else 0.7f,
             )
         }
         for (gy in 1 until layout.gridHeight) {
@@ -257,20 +283,22 @@ fun MapEditorCanvas(
                 color = gridLineColor,
                 start = Offset(tr.originX, yPos),
                 end = Offset(tr.originX + tr.boardWidth, yPos),
-                strokeWidth = if (gy % 4 == 0) 1.4f else 0.75f,
+                strokeWidth = if (gy % 4 == 0) 1.35f else 0.7f,
             )
         }
 
-        // Draw Zone Blocks
+        // Draw Zone Blocks & Structural Walls
         layout.zones.forEach { block ->
-            val left = tr.originX + block.xStart * tr.cellSize + 1.5f
-            val top = tr.originY + block.yStart * tr.cellSize + 1.5f
-            val width = (block.xEnd - block.xStart + 1) * tr.cellSize - 3f
-            val height = (block.yEnd - block.yStart + 1) * tr.cellSize - 3f
+            val left = tr.originX + block.xStart * tr.cellSize + 1.2f
+            val top = tr.originY + block.yStart * tr.cellSize + 1.2f
+            val width = (block.xEnd - block.xStart + 1) * tr.cellSize - 2.4f
+            val height = (block.yEnd - block.yStart + 1) * tr.cellSize - 2.4f
             val isSelected = block.id == selectedZoneId
 
-            val fillColor = when (block.kind) {
+            val parsedCustomColor = parseHexColor(block.customColorHex)
+            val baseFill = parsedCustomColor ?: when (block.kind) {
                 ZoneKind.RACK -> rackColor
+                ZoneKind.WALL -> wallColor
                 ZoneKind.COOLER -> coolerColor
                 ZoneKind.FREEZER -> freezerColor
                 ZoneKind.BAKERY_DELI -> bakeryColor
@@ -280,55 +308,90 @@ fun MapEditorCanvas(
                 ZoneKind.ACTION_ALLEY_PAD -> WarehouseAmber.copy(alpha = if (isDark) 0.55f else 0.38f)
                 ZoneKind.WALL_BAY -> rackColor.copy(alpha = 0.85f)
             }
+            val fillColor = if (block.blocksPath) baseFill else baseFill.copy(alpha = 0.38f)
 
             drawRoundRect(
                 color = fillColor,
                 topLeft = Offset(left, top),
                 size = Size(width, height),
-                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                cornerRadius = CornerRadius(
+                    if (block.kind == ZoneKind.WALL) 2.dp.toPx() else 4.dp.toPx(),
+                    if (block.kind == ZoneKind.WALL) 2.dp.toPx() else 4.dp.toPx(),
+                ),
             )
 
-            if (block.kind == ZoneKind.RACK && height > tr.cellSize * 1.5f) {
-                val capHeight = (tr.cellSize * 0.35f).coerceAtLeast(3f)
-                drawRect(
-                    color = EndcapPurple.copy(alpha = 0.85f),
-                    topLeft = Offset(left + 2f, top + 1f),
-                    size = Size(width - 4f, capHeight),
-                )
-                drawRect(
-                    color = EndcapPurple.copy(alpha = 0.85f),
-                    topLeft = Offset(left + 2f, top + height - capHeight - 1f),
-                    size = Size(width - 4f, capHeight),
-                )
+            // Draw Top/Bottom OR Left/Right endcaps depending on effectiveOrientation()
+            if (block.showEndcaps && block.kind == ZoneKind.RACK) {
+                val isHorizontal = block.effectiveOrientation() == ElementOrientation.HORIZONTAL
+                if (isHorizontal && width > tr.cellSize * 1.4f) {
+                    val capW = (tr.cellSize * 0.36f).coerceAtLeast(3f)
+                    drawRect(
+                        color = EndcapPurple.copy(alpha = 0.88f),
+                        topLeft = Offset(left + 1f, top + 2f),
+                        size = Size(capW, (height - 4f).coerceAtLeast(2f)),
+                    )
+                    drawRect(
+                        color = EndcapPurple.copy(alpha = 0.88f),
+                        topLeft = Offset(left + width - capW - 1f, top + 2f),
+                        size = Size(capW, (height - 4f).coerceAtLeast(2f)),
+                    )
+                } else if (!isHorizontal && height > tr.cellSize * 1.4f) {
+                    val capH = (tr.cellSize * 0.36f).coerceAtLeast(3f)
+                    drawRect(
+                        color = EndcapPurple.copy(alpha = 0.88f),
+                        topLeft = Offset(left + 2f, top + 1f),
+                        size = Size((width - 4f).coerceAtLeast(2f), capH),
+                    )
+                    drawRect(
+                        color = EndcapPurple.copy(alpha = 0.88f),
+                        topLeft = Offset(left + 2f, top + height - capH - 1f),
+                        size = Size((width - 4f).coerceAtLeast(2f), capH),
+                    )
+                }
             }
 
             drawRoundRect(
                 color = if (isSelected) WarehouseAmber else rackStrokeColor.copy(alpha = 0.65f),
                 topLeft = Offset(left, top),
                 size = Size(width, height),
-                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
-                style = if (isSelected) {
-                    Stroke(
+                cornerRadius = CornerRadius(
+                    if (block.kind == ZoneKind.WALL) 2.dp.toPx() else 4.dp.toPx(),
+                    if (block.kind == ZoneKind.WALL) 2.dp.toPx() else 4.dp.toPx(),
+                ),
+                style = when {
+                    isSelected -> Stroke(
                         width = 3.2f,
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f),
                     )
-                } else {
-                    Stroke(width = 1.2f)
+                    !block.blocksPath -> Stroke(
+                        width = 1.6f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f), 0f),
+                    )
+                    else -> Stroke(width = 1.2f)
                 },
             )
 
-            val labelText = if (width < tr.cellSize * 2.5f) block.label.take(6) else block.label
-            drawCenteredEditorText(
-                textMeasurer = textMeasurer,
-                text = labelText,
-                center = Offset(left + width / 2f, top + height / 2f),
-                style = TextStyle(
-                    fontFamily = SpaceGroteskFontFamily,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = (tr.cellSize * 0.38f).coerceIn(7f, 11f).sp,
-                    color = if (block.kind == ZoneKind.RACK || block.kind == ZoneKind.WALL_BAY) Color.White else labelInk,
-                ),
-            )
+            // Draw label cleanly if block is wide enough or selected
+            val darkSurfaceBlock = parsedCustomColor?.let {
+                (0.299f * it.red + 0.587f * it.green + 0.114f * it.blue) < 0.55f
+            } ?: (block.kind == ZoneKind.RACK || block.kind == ZoneKind.WALL_BAY || block.kind == ZoneKind.WALL)
+
+            if (block.kind != ZoneKind.WALL || max(width, height) >= tr.cellSize * 2.5f) {
+                val labelText = if (width < tr.cellSize * 2.5f) block.label.take(6) else block.label
+                if (labelText.isNotBlank()) {
+                    drawCenteredEditorText(
+                        textMeasurer = textMeasurer,
+                        text = labelText,
+                        center = Offset(left + width / 2f, top + height / 2f),
+                        style = TextStyle(
+                            fontFamily = SpaceGroteskFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = (tr.cellSize * 0.36f).coerceIn(6.5f, 11f).sp,
+                            color = if (darkSurfaceBlock) Color.White else labelInk,
+                        ),
+                    )
+                }
+            }
         }
 
         // Draw Aisle Anchors
@@ -358,13 +421,13 @@ fun MapEditorCanvas(
                 style = TextStyle(
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.Bold,
-                    fontSize = (tr.cellSize * 0.46f).coerceIn(8f, 12f).sp,
-                    color = if (isSelected) WarehouseAmber else labelInk.copy(alpha = 0.85f),
+                    fontSize = (tr.cellSize * 0.44f).coerceIn(7.5f, 12f).sp,
+                    color = if (isSelected) WarehouseAmber else labelInk.copy(alpha = 0.88f),
                 ),
             )
         }
 
-        // Draw Catalog Item Pins (especially helpful in Pin Item mode or to check bay placement)
+        // Draw Catalog Item Pins
         val dotRadius = (tr.cellSize * 0.26f).coerceIn(3.5f, 8f)
         catalogItems.forEach { item ->
             val isFocused = item.upc == selectedItemUpc
@@ -425,6 +488,11 @@ fun MapEditorCanvas(
             style = Stroke(width = 2.5f),
         )
     }
+}
+
+private fun parseHexColor(hex: String?): Color? {
+    if (hex.isNullOrBlank()) return null
+    return runCatching { Color(android.graphics.Color.parseColor(hex.trim())) }.getOrNull()
 }
 
 private fun DrawScope.drawCenteredEditorText(

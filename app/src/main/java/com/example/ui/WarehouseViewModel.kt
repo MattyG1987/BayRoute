@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.CatalogSeedOption
@@ -10,14 +11,14 @@ import com.example.data.local.DEFAULT_WAREHOUSE_MAP_ID
 import com.example.data.local.WarehouseDatabase
 import com.example.data.local.WarehouseItemEntity
 import com.example.data.local.WarehouseMapEntity
-import com.example.data.model.Department
+import com.example.data.model.FloorDepartmentDefinition
 import com.example.data.model.GridPoint
 import com.example.data.model.PositionType
 import com.example.data.model.StartZone
 import com.example.data.preferences.CartPreferences
 import com.example.data.preferences.CartUserSettings
 import com.example.routing.CartRoutePlan
-import com.example.routing.FloorplanTemplate
+import com.example.routing.FloorplanDetectionResult
 import com.example.routing.SingleItemRoute
 import com.example.routing.WarehouseFloorLayout
 import com.example.routing.WarehouseFloorplan
@@ -59,10 +60,13 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val repository: WarehouseRepository
 
+    val isDebugSeedAvailable: Boolean
+
     init {
         val db = WarehouseDatabase.getInstance(application)
         val prefs = CartPreferences(application)
-        repository = WarehouseRepository(db.warehouseDao(), prefs)
+        repository = WarehouseRepository(db.warehouseDao(), prefs, application)
+        isDebugSeedAvailable = repository.isDebugSeedAvailable()
         viewModelScope.launch {
             repository.ensureSeeded()
         }
@@ -71,8 +75,8 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
-    private val _selectedDepartment = MutableStateFlow<Department?>(null)
-    val selectedDepartment: StateFlow<Department?> = _selectedDepartment.asStateFlow()
+    private val _selectedDepartment = MutableStateFlow<String?>(null)
+    val selectedDepartment: StateFlow<String?> = _selectedDepartment.asStateFlow()
 
     private val _onlyEndcaps = MutableStateFlow(false)
     val onlyEndcaps: StateFlow<Boolean> = _onlyEndcaps.asStateFlow()
@@ -137,15 +141,61 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
     )
 
     val activeFloorLayout: StateFlow<WarehouseFloorLayout> = activeMap.map { map ->
-        if (map == null) WarehouseFloorplan.defaultLayout else WarehouseFloorplan.decodeLayout(map.layoutJson)
+        if (map == null) WarehouseFloorplan.blankLayout else WarehouseFloorplan.decodeLayout(map.layoutJson)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = WarehouseFloorplan.defaultLayout,
+        initialValue = WarehouseFloorplan.blankLayout,
     )
 
     val allCatalogItems: StateFlow<List<WarehouseItemEntity>> = activeMapId.flatMapLatest { mapId ->
         repository.observeAllItems(mapId)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    val availableDepartments: StateFlow<List<FloorDepartmentDefinition>> = combine(
+        activeFloorLayout,
+        allCatalogItems,
+    ) { layout, items ->
+        val byName = LinkedHashMap<String, FloorDepartmentDefinition>()
+        layout.departments.forEach { dept ->
+            byName[dept.displayName.trim().lowercase()] = dept
+        }
+        items.forEach { item ->
+            val key = item.department.trim().lowercase()
+            if (key.isNotEmpty() && key !in byName) {
+                byName[key] = FloorDepartmentDefinition(
+                    id = key.replace(" ", "_"),
+                    displayName = item.department.trim(),
+                    shortCode = item.departmentCode.ifBlank {
+                        item.department.trim().take(4).uppercase()
+                    },
+                    defaultAisleHint = item.aisle,
+                    isPerishableDefault = item.isPerishable,
+                )
+            }
+        }
+        byName.values.toList()
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    val availableAisles: StateFlow<List<String>> = combine(
+        activeFloorLayout,
+        allCatalogItems,
+    ) { layout, items ->
+        val merged = LinkedHashSet<String>()
+        merged.addAll(WarehouseFloorplan.availableAislesFor(layout))
+        items.forEach { item ->
+            val aisle = item.aisle.trim()
+            if (aisle.isNotEmpty()) merged.add(aisle)
+        }
+        merged.toList()
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -160,10 +210,12 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
         _onlyPerishable,
     ) { items, dept, endcapsOnly, perishableOnly ->
         items.filter { item ->
-            val deptMatch = dept == null || item.department == dept
+            val deptMatch = dept == null || item.department.equals(dept, ignoreCase = true)
             val endcapMatch = !endcapsOnly ||
                 item.positionType == PositionType.FRONT_ENDCAP ||
                 item.positionType == PositionType.BACK_ENDCAP ||
+                item.positionType == PositionType.LEFT_ENDCAP ||
+                item.positionType == PositionType.RIGHT_ENDCAP ||
                 item.positionType == PositionType.CENTER_ACTION_ALLEY ||
                 item.positionType == PositionType.FRONT_END_FENCE
             val perishableMatch = !perishableOnly || item.isPerishable
@@ -199,6 +251,8 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = CartRoutePlan(
             startZone = StartZone.FRONT_REGISTERS,
+            currentOrigin = GridPoint(1, 1),
+            resumedFromItemName = null,
             stops = emptyList(),
             fullPath = emptyList(),
             totalSteps = 0,
@@ -242,13 +296,14 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
     fun createWarehouseMap(
         name: String,
         storeCode: String,
-        template: FloorplanTemplate,
+        gridWidth: Int,
+        gridHeight: Int,
         catalogSeedOption: CatalogSeedOption,
         openEditorAfter: Boolean = false,
         onCreated: (Long) -> Unit = {},
     ) {
         viewModelScope.launch {
-            val layout = WarehouseFloorplan.createLayoutFromTemplate(template)
+            val layout = WarehouseFloorplan.createEmptyLayout(gridWidth, gridHeight)
             val newId = repository.createMap(
                 name = name,
                 storeCode = storeCode,
@@ -261,6 +316,7 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
             _focusedMapItem.value = null
             _selectedStopNumber.value = null
             _searchQuery.value = ""
+            _selectedDepartment.value = null
             onCreated(newId)
             if (!openEditorAfter) {
                 _events.emit(UiEvent.ShowMessage("Created warehouse: ${name.trim()}"))
@@ -289,6 +345,7 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
             _scanResult.value = ScanResultState.Ready
             _focusedMapItem.value = null
             _selectedStopNumber.value = null
+            _selectedDepartment.value = null
             _events.emit(UiEvent.ShowMessage("Duplicated ${sourceMap.name} & catalog"))
         }
     }
@@ -302,6 +359,7 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
                 _scanResult.value = ScanResultState.Ready
                 _focusedMapItem.value = null
                 _selectedStopNumber.value = null
+                _selectedDepartment.value = null
                 _events.emit(UiEvent.ShowMessage("Warehouse map deleted"))
             }
         }
@@ -311,6 +369,38 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             repository.saveMapLayout(mapId, layout)
             _events.emit(UiEvent.ShowMessage("Floor map saved & routes updated"))
+        }
+    }
+
+    fun importFloorplanBackground(
+        mapId: Long,
+        uri: Uri,
+        onImported: (String?) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val savedPath = repository.copyFloorplanBackgroundImage(mapId, uri)
+            if (savedPath == null) {
+                _events.emit(UiEvent.ShowMessage("Could not load selected floorplan image"))
+            }
+            onImported(savedPath)
+        }
+    }
+
+    fun analyzeFloorplanBackground(
+        imagePath: String,
+        gridWidth: Int,
+        gridHeight: Int,
+        sensitivity: Float,
+        onComplete: (FloorplanDetectionResult?) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val result = repository.analyzeFloorplanImage(
+                imagePath = imagePath,
+                gridWidth = gridWidth,
+                gridHeight = gridHeight,
+                sensitivity = sensitivity,
+            )
+            onComplete(result)
         }
     }
 
@@ -327,8 +417,8 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
         _searchQuery.value = query
     }
 
-    fun selectDepartment(department: Department?) {
-        _selectedDepartment.value = if (_selectedDepartment.value == department) null else department
+    fun selectDepartment(departmentName: String?) {
+        _selectedDepartment.value = if (_selectedDepartment.value == departmentName) null else departmentName
     }
 
     fun toggleEndcapsFilter() {
@@ -440,7 +530,8 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
         name: String,
         brand: String,
         unitSize: String,
-        department: Department,
+        department: String,
+        departmentCode: String,
         aisle: String,
         shelfNumber: String,
         bayCode: String,
@@ -455,11 +546,15 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
     ) {
         val currentMapId = activeMapId.value
         val layout = activeFloorLayout.value
+        val cleanDept = department.trim().ifEmpty { "General" }
+        val cleanCode = departmentCode.trim().ifEmpty {
+            cleanDept.take(4).uppercase()
+        }
         viewModelScope.launch {
             val coords = if (customGridX != null && customGridY != null) {
                 WarehouseFloorplan.nearestWalkable(layout, GridPoint(customGridX, customGridY))
             } else {
-                WarehouseFloorplan.suggestCoordinates(layout, aisle, positionType, department)
+                WarehouseFloorplan.suggestCoordinates(layout, aisle, positionType, cleanDept)
             }
             val entity = WarehouseItemEntity(
                 mapId = currentMapId,
@@ -468,7 +563,8 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
                 name = name.trim(),
                 brand = brand.trim().ifEmpty { "Warehouse Select" },
                 unitSize = unitSize.trim().ifEmpty { "Single Unit" },
-                department = department,
+                department = cleanDept,
+                departmentCode = cleanCode,
                 aisle = aisle.trim(),
                 shelfNumber = shelfNumber.trim(),
                 bayCode = bayCode.trim().ifEmpty { "${aisle.replace(" ", "").take(3).uppercase()}-01" },

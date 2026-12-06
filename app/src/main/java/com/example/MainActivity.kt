@@ -142,6 +142,8 @@ private fun BayRouteApp(
     val onlyPerishable by viewModel.onlyPerishable.collectAsStateWithLifecycle()
     val filteredCatalog by viewModel.filteredCatalogItems.collectAsStateWithLifecycle()
     val allCatalog by viewModel.allCatalogItems.collectAsStateWithLifecycle()
+    val availableDepartments by viewModel.availableDepartments.collectAsStateWithLifecycle()
+    val dynamicAisles by viewModel.availableAisles.collectAsStateWithLifecycle()
     val cartItems by viewModel.cartItems.collectAsStateWithLifecycle()
     val cartRoutePlan by viewModel.cartRoutePlan.collectAsStateWithLifecycle()
     val singleItemRoute by viewModel.singleItemRoute.collectAsStateWithLifecycle()
@@ -149,8 +151,8 @@ private fun BayRouteApp(
 
     var showWarehouseManager by remember { mutableStateOf(false) }
 
-    val dynamicAisles = remember(activeFloorLayout) {
-        WarehouseFloorplan.availableAislesFor(activeFloorLayout)
+    val quickSampleItems = remember(allCatalog) {
+        allCatalog.take(5)
     }
 
     val pendingCartUnits = remember(cartItems) {
@@ -307,7 +309,7 @@ private fun BayRouteApp(
                                             modifier = Modifier.size(16.dp),
                                         )
                                         Text(
-                                            text = "BAYROUTE • ${activeMap?.storeCode ?: "CLUB-104"}",
+                                            text = "BAYROUTE • ${activeMap?.storeCode ?: "MAIN"}",
                                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -379,13 +381,15 @@ private fun BayRouteApp(
                             },
                             onOpenItemInfo = { openItemInfo(it.upc) },
                             onOpenCart = { navigateTopLevel(CartRoute) },
-                            onSaveItem = { upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap, perishable, bulky, isCustom, addAfter ->
+                            onSaveItem = { upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap, perishable, bulky, isCustom, addAfter ->
                                 viewModel.saveWarehouseItem(
-                                    upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap,
+                                    upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap,
                                     perishable, bulky, isCustom, addAfter, null, null,
                                 )
                             },
                             availableAisles = dynamicAisles,
+                            availableDepartments = availableDepartments,
+                            sampleItems = quickSampleItems,
                             gridWidth = activeFloorLayout.gridWidth,
                             gridHeight = activeFloorLayout.gridHeight,
                             onSaveItemWithGridPin = viewModel::saveWarehouseItem,
@@ -411,13 +415,14 @@ private fun BayRouteApp(
                                 navigateTopLevel(MapRoute)
                             },
                             onOpenItemInfo = { openItemInfo(it.upc) },
-                            onSaveItem = { upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap, perishable, bulky, isCustom, addAfter ->
+                            onSaveItem = { upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap, perishable, bulky, isCustom, addAfter ->
                                 viewModel.saveWarehouseItem(
-                                    upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap,
+                                    upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap,
                                     perishable, bulky, isCustom, addAfter, null, null,
                                 )
                             },
                             availableAisles = dynamicAisles,
+                            availableDepartments = availableDepartments,
                             gridWidth = activeFloorLayout.gridWidth,
                             gridHeight = activeFloorLayout.gridHeight,
                             onSaveItemWithGridPin = viewModel::saveWarehouseItem,
@@ -465,7 +470,7 @@ private fun BayRouteApp(
                             },
                             onOpenItemInfo = { openItemInfo(it.upc) },
                             floorLayout = activeFloorLayout,
-                            activeMapName = activeMap?.name ?: "Main Wholesale Club #104",
+                            activeMapName = activeMap?.name ?: "Warehouse",
                             onOpenMapEditor = {
                                 val targetMapId = activeMap?.id ?: DEFAULT_WAREHOUSE_MAP_ID
                                 navController.navigate(MapEditorRoute(targetMapId))
@@ -486,13 +491,14 @@ private fun BayRouteApp(
                                 viewModel.focusItemOnMap(target)
                                 navigateTopLevel(MapRoute)
                             },
-                            onSaveItem = { upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap, perishable, bulky, isCustom, addAfter ->
+                            onSaveItem = { upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap, perishable, bulky, isCustom, addAfter ->
                                 viewModel.saveWarehouseItem(
-                                    upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap,
+                                    upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap,
                                     perishable, bulky, isCustom, addAfter, null, null,
                                 )
                             },
                             availableAisles = dynamicAisles,
+                            availableDepartments = availableDepartments,
                             gridWidth = activeFloorLayout.gridWidth,
                             gridHeight = activeFloorLayout.gridHeight,
                             onSaveItemWithGridPin = viewModel::saveWarehouseItem,
@@ -516,6 +522,8 @@ private fun BayRouteApp(
                             onBack = { navController.popBackStack() },
                             onSaveLayout = viewModel::saveFloorplanLayout,
                             onPinItemOnMap = viewModel::updateItemGridPosition,
+                            onImportBackgroundImage = viewModel::importFloorplanBackground,
+                            onAnalyzeBackgroundImage = viewModel::analyzeFloorplanBackground,
                         )
                     }
                 }
@@ -528,16 +536,18 @@ private fun BayRouteApp(
             maps = allMaps,
             activeMapId = activeMap?.id ?: DEFAULT_WAREHOUSE_MAP_ID,
             itemCounts = mapItemCounts,
+            isDebugSeedAvailable = viewModel.isDebugSeedAvailable,
             onDismiss = { showWarehouseManager = false },
             onSelectMap = viewModel::switchActiveMap,
             onEditMapLayout = { mapId ->
                 navController.navigate(MapEditorRoute(mapId))
             },
-            onCreateMap = { name, storeCode, template, seedOption, openEditorAfter ->
+            onCreateMap = { name, storeCode, gridWidth, gridHeight, seedOption, openEditorAfter ->
                 viewModel.createWarehouseMap(
                     name = name,
                     storeCode = storeCode,
-                    template = template,
+                    gridWidth = gridWidth,
+                    gridHeight = gridHeight,
                     catalogSeedOption = seedOption,
                     openEditorAfter = openEditorAfter,
                     onCreated = { newId ->

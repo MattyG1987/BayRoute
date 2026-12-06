@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.graphics.BitmapFactory
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -77,6 +78,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -89,11 +91,13 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.local.WarehouseItemEntity
+import com.example.data.model.ElementOrientation
 import com.example.data.model.GridPoint
 import com.example.data.model.StartZone
 import com.example.routing.CartRoutePlan
@@ -102,6 +106,8 @@ import com.example.routing.SingleItemRoute
 import com.example.routing.WarehouseFloorLayout
 import com.example.routing.WarehouseFloorplan
 import com.example.routing.ZoneKind
+import java.io.File
+import kotlin.math.roundToInt
 import com.example.ui.theme.ColdChainCyan
 import com.example.ui.theme.EndcapPurple
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -129,8 +135,8 @@ fun FloorMapScreen(
     onMarkEntryReturned: (entryId: Long, itemName: String) -> Unit,
     onOpenItemInfo: (WarehouseItemEntity) -> Unit,
     modifier: Modifier = Modifier,
-    floorLayout: WarehouseFloorLayout = WarehouseFloorplan.defaultLayout,
-    activeMapName: String = "Main Wholesale Club #104",
+    floorLayout: WarehouseFloorLayout = WarehouseFloorplan.blankLayout,
+    activeMapName: String = "Warehouse",
     onOpenMapEditor: () -> Unit = {},
     onOpenMapSwitcher: () -> Unit = {},
 ) {
@@ -179,6 +185,8 @@ fun FloorMapScreen(
                             text = when {
                                 singleItemRoute != null ->
                                     "Direct Route: ${singleItemRoute.item.aisle} • ${singleItemRoute.item.shelfNumber}"
+                                cartRoutePlan.stops.isNotEmpty() && cartRoutePlan.resumedFromItemName != null ->
+                                    "From ${cartRoutePlan.resumedFromItemName} → ${cartRoutePlan.stops.size} stops • ~${cartRoutePlan.estimatedMinutes} min"
                                 cartRoutePlan.stops.isNotEmpty() ->
                                     "6-Wheel Cart Loop: ${cartRoutePlan.stops.size} stops • ~${cartRoutePlan.estimatedMinutes} min"
                                 else -> "Pinch to zoom • ${floorLayout.gridWidth}×${floorLayout.gridHeight} grid • ${floorLayout.zones.size} zones"
@@ -288,7 +296,7 @@ fun FloorMapScreen(
                             zoomScale = zoomScale,
                             panOffset = panOffset,
                             onTransform = { zoomDelta, panDelta, canvasSize ->
-                                val newScale = (zoomScale * zoomDelta).coerceIn(1f, 3.6f)
+                                val newScale = (zoomScale * zoomDelta).coerceIn(1f, 5.5f)
                                 val maxOffsetX = ((newScale - 1f) * canvasSize.width) / 2f + 80f
                                 val maxOffsetY = ((newScale - 1f) * canvasSize.height) / 2f + 80f
                                 zoomScale = newScale
@@ -348,7 +356,7 @@ fun FloorMapScreen(
                         zoomScale = zoomScale,
                         panOffset = panOffset,
                         onTransform = { zoomDelta, panDelta, canvasSize ->
-                            val newScale = (zoomScale * zoomDelta).coerceIn(1f, 3.6f)
+                            val newScale = (zoomScale * zoomDelta).coerceIn(1f, 5.5f)
                             val maxOffsetX = ((newScale - 1f) * canvasSize.width) / 2f + 80f
                             val maxOffsetY = ((newScale - 1f) * canvasSize.height) / 2f + 80f
                             zoomScale = newScale
@@ -522,7 +530,11 @@ private fun TabletMapSupportingPanel(
                             color = MaterialTheme.colorScheme.primary,
                         )
                         Text(
-                            text = "~${cartRoutePlan.estimatedMinutes} min optimal 6-wheel loop",
+                            text = if (cartRoutePlan.resumedFromItemName != null) {
+                                "Next leg starts from ${cartRoutePlan.resumedFromItemName} (~${cartRoutePlan.estimatedMinutes} min left)"
+                            } else {
+                                "~${cartRoutePlan.estimatedMinutes} min optimal 6-wheel route"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -909,6 +921,13 @@ private fun WarehouseFloorMapCanvas(
     val textMeasurer = rememberTextMeasurer()
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
 
+    val backgroundBitmap = remember(floorLayout.backgroundImagePath) {
+        val path = floorLayout.backgroundImagePath ?: return@remember null
+        val file = File(path)
+        if (!file.exists()) return@remember null
+        runCatching { BitmapFactory.decodeFile(path)?.asImageBitmap() }.getOrNull()
+    }
+
     val colorScheme = MaterialTheme.colorScheme
     val isDark = colorScheme.background.red < 0.2f
 
@@ -916,6 +935,7 @@ private fun WarehouseFloorMapCanvas(
     val walkwayColor = if (isDark) Color(0xFF17212C) else Color(0xFFF9FBFD)
     val gridLineColor = if (isDark) Color(0xFF1F2D3C) else Color(0xFFDCE3EC)
     val rackColor = if (isDark) Color(0xFF2B3D50) else Color(0xFF33475B)
+    val wallColor = if (isDark) Color(0xFF526275) else Color(0xFF1E293B)
     val rackStrokeColor = if (isDark) Color(0xFF47607A) else Color(0xFF1B2B3A)
     val coolerColor = if (isDark) Color(0xFF0E3954) else Color(0xFFCAE9FA)
     val freezerColor = if (isDark) Color(0xFF122C54) else Color(0xFFD6E4FF)
@@ -987,6 +1007,19 @@ private fun WarehouseFloorMapCanvas(
             cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
         )
 
+        // Optional floorplan background image
+        if (backgroundBitmap != null) {
+            drawImage(
+                image = backgroundBitmap,
+                dstOffset = IntOffset(layout.originX.roundToInt(), layout.originY.roundToInt()),
+                dstSize = IntSize(
+                    layout.boardWidth.roundToInt().coerceAtLeast(1),
+                    layout.boardHeight.roundToInt().coerceAtLeast(1),
+                ),
+                alpha = floorLayout.backgroundOpacity.coerceIn(0.08f, 0.9f),
+            )
+        }
+
         // Subtle concrete grid lines
         for (gx in 1 until floorLayout.gridWidth) {
             val xPos = layout.originX + gx * layout.cellSize
@@ -1022,15 +1055,19 @@ private fun WarehouseFloorMapCanvas(
             )
         }
 
-        // Draw Warehouse Zone Blocks & Racks from active floor layout
+        // Draw Warehouse Zone Blocks, Walls & Racks from active floor layout
         floorLayout.zones.forEach { block ->
             val left = layout.originX + block.xStart * layout.cellSize + 1.5f
             val top = layout.originY + block.yStart * layout.cellSize + 1.5f
             val width = (block.xEnd - block.xStart + 1) * layout.cellSize - 3f
             val height = (block.yEnd - block.yStart + 1) * layout.cellSize - 3f
 
-            val fillColor = when (block.kind) {
+            val parsedCustomColor = block.customColorHex?.let {
+                runCatching { Color(android.graphics.Color.parseColor(it.trim())) }.getOrNull()
+            }
+            val baseColor = parsedCustomColor ?: when (block.kind) {
                 ZoneKind.RACK -> rackColor
+                ZoneKind.WALL -> wallColor
                 ZoneKind.COOLER -> coolerColor
                 ZoneKind.FREEZER -> freezerColor
                 ZoneKind.BAKERY_DELI -> bakeryColor
@@ -1040,38 +1077,65 @@ private fun WarehouseFloorMapCanvas(
                 ZoneKind.ACTION_ALLEY_PAD -> WarehouseAmber.copy(alpha = if (isDark) 0.55f else 0.35f)
                 ZoneKind.WALL_BAY -> rackColor.copy(alpha = 0.85f)
             }
+            val fillColor = if (block.blocksPath) baseColor else baseColor.copy(alpha = 0.35f)
 
             drawRoundRect(
                 color = fillColor,
                 topLeft = Offset(left, top),
                 size = Size(width, height),
-                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                cornerRadius = CornerRadius(
+                    if (block.kind == ZoneKind.WALL) 2.dp.toPx() else 4.dp.toPx(),
+                    if (block.kind == ZoneKind.WALL) 2.dp.toPx() else 4.dp.toPx(),
+                ),
             )
             drawRoundRect(
                 color = rackStrokeColor.copy(alpha = 0.45f),
                 topLeft = Offset(left, top),
                 size = Size(width, height),
-                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                cornerRadius = CornerRadius(
+                    if (block.kind == ZoneKind.WALL) 2.dp.toPx() else 4.dp.toPx(),
+                    if (block.kind == ZoneKind.WALL) 2.dp.toPx() else 4.dp.toPx(),
+                ),
                 style = Stroke(width = 1.2f),
             )
 
-            // Highlight Endcap caps on Rack blocks
-            if (block.kind == ZoneKind.RACK) {
-                val capHeight = (layout.cellSize * 0.42f).coerceAtLeast(3f)
-                drawRect(
-                    color = EndcapPurple.copy(alpha = 0.85f),
-                    topLeft = Offset(left + 2f, top + 1f),
-                    size = Size(width - 4f, capHeight),
-                )
-                drawRect(
-                    color = EndcapPurple.copy(alpha = 0.85f),
-                    topLeft = Offset(left + 2f, top + height - capHeight - 1f),
-                    size = Size(width - 4f, capHeight),
-                )
+            // Highlight Top/Bottom OR Left/Right Endcap caps on Rack blocks
+            if (block.showEndcaps && block.kind == ZoneKind.RACK) {
+                val isHorizontal = block.effectiveOrientation() == ElementOrientation.HORIZONTAL
+                if (isHorizontal && width > layout.cellSize * 1.3f) {
+                    val capWidth = (layout.cellSize * 0.4f).coerceAtLeast(3f)
+                    drawRect(
+                        color = EndcapPurple.copy(alpha = 0.85f),
+                        topLeft = Offset(left + 1f, top + 2f),
+                        size = Size(capWidth, (height - 4f).coerceAtLeast(2f)),
+                    )
+                    drawRect(
+                        color = EndcapPurple.copy(alpha = 0.85f),
+                        topLeft = Offset(left + width - capWidth - 1f, top + 2f),
+                        size = Size(capWidth, (height - 4f).coerceAtLeast(2f)),
+                    )
+                } else if (!isHorizontal && height > layout.cellSize * 1.3f) {
+                    val capHeight = (layout.cellSize * 0.42f).coerceAtLeast(3f)
+                    drawRect(
+                        color = EndcapPurple.copy(alpha = 0.85f),
+                        topLeft = Offset(left + 2f, top + 1f),
+                        size = Size((width - 4f).coerceAtLeast(2f), capHeight),
+                    )
+                    drawRect(
+                        color = EndcapPurple.copy(alpha = 0.85f),
+                        topLeft = Offset(left + 2f, top + height - capHeight - 1f),
+                        size = Size((width - 4f).coerceAtLeast(2f), capHeight),
+                    )
+                }
             }
 
-            // Label wide perimeter blocks
-            if (block.kind != ZoneKind.RACK && block.kind != ZoneKind.ACTION_ALLEY_PAD) {
+            // Label wide blocks (and walls when large enough)
+            val darkSurface = parsedCustomColor?.let {
+                (0.299f * it.red + 0.587f * it.green + 0.114f * it.blue) < 0.55f
+            } ?: (block.kind == ZoneKind.WALL_BAY || block.kind == ZoneKind.WALL)
+            if (block.kind != ZoneKind.RACK && block.kind != ZoneKind.ACTION_ALLEY_PAD &&
+                (block.kind != ZoneKind.WALL || maxOf(width, height) >= layout.cellSize * 3f)
+            ) {
                 val labelText = if (layout.cellSize > 11f) block.label else block.label.take(7)
                 drawCenteredLabel(
                     textMeasurer = textMeasurer,
@@ -1081,7 +1145,7 @@ private fun WarehouseFloorMapCanvas(
                         fontFamily = SpaceGroteskFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = (layout.cellSize * 0.42f).coerceIn(7f, 12f).sp,
-                        color = if (block.kind == ZoneKind.WALL_BAY) Color.White else labelInk,
+                        color = if (darkSurface) Color.White else labelInk,
                     ),
                 )
             }
@@ -1176,8 +1240,12 @@ private fun WarehouseFloorMapCanvas(
             }
         }
 
-        // Draw Start Zone Pin resolved dynamically for this floorplan
-        val startPoint = WarehouseFloorplan.resolveStartPoint(floorLayout, startZone)
+        // Draw active Route Origin Pin (either last returned item location or selected Start Zone)
+        val startPoint = if (singleItemRoute == null && cartRoutePlan.stops.isNotEmpty()) {
+            cartRoutePlan.currentOrigin
+        } else {
+            WarehouseFloorplan.resolveStartPoint(floorLayout, startZone)
+        }
         val startCenter = layout.cellCenter(startPoint)
         val pinRadius = (layout.cellSize * 0.56f).coerceIn(9f, 18f)
         drawCircle(
@@ -1193,7 +1261,7 @@ private fun WarehouseFloorMapCanvas(
         )
         drawCenteredLabel(
             textMeasurer = textMeasurer,
-            text = "S",
+            text = if (singleItemRoute == null && cartRoutePlan.resumedFromItemName != null) "R" else "S",
             center = startCenter,
             style = TextStyle(
                 fontFamily = SpaceGroteskFontFamily,

@@ -1,14 +1,18 @@
 package com.example
 
+import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.CartReturnEntity
 import com.example.data.local.CartReturnWithItem
+import com.example.data.local.WarehouseItemEntity
 import com.example.data.local.WarehouseMapEntity
-import com.example.data.local.WarehouseSeedCatalog
+import com.example.data.local.WarehouseSeedLoader
 import com.example.data.model.StartZone
+import com.example.routing.WarehouseFloorLayout
 import com.example.routing.WarehouseFloorplan
 import com.example.routing.WarehousePathfinder
 import com.example.ui.components.WarehouseManagerSheet
@@ -31,9 +35,16 @@ class TabletLayoutRobolectricTest {
     @get:Rule
     val composeRule = createComposeRule()
 
+    private fun debugSeed(): Pair<WarehouseFloorLayout, List<WarehouseItemEntity>> {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val payload = WarehouseSeedLoader.loadDebugSeed(context)!!
+        return payload.layout to payload.items.map { it.toEntity() }
+    }
+
     @Test
     fun catalogScreen_showsListDetailWithScannableBarcode_onExpandedTablet() {
-        val sampleItems = WarehouseSeedCatalog.initialItems.take(4)
+        val (layout, allItems) = debugSeed()
+        val sampleItems = allItems.take(4)
         composeRule.setContent {
             BayRouteTheme {
                 CatalogScreen(
@@ -44,6 +55,8 @@ class TabletLayoutRobolectricTest {
                     onlyEndcaps = false,
                     onlyPerishable = false,
                     cartQuantityByUpc = emptyMap(),
+                    availableAisles = layout.standardAisleTags,
+                    availableDepartments = layout.departments,
                     onSearchQueryChange = {},
                     onSelectDepartment = {},
                     onToggleEndcaps = {},
@@ -51,7 +64,7 @@ class TabletLayoutRobolectricTest {
                     onAddToCart = {},
                     onRouteOnMap = {},
                     onOpenItemInfo = {},
-                    onSaveItem = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onSaveItem = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
                 )
             }
         }
@@ -64,8 +77,9 @@ class TabletLayoutRobolectricTest {
 
     @Test
     fun cartScreen_showsTwoPaneCommandDashboard_onExpandedTablet() {
-        val item1 = WarehouseSeedCatalog.initialItems[10]
-        val item2 = WarehouseSeedCatalog.initialItems[19]
+        val (layout, allItems) = debugSeed()
+        val item1 = allItems[10]
+        val item2 = allItems[19]
         val entries = listOf(
             CartReturnWithItem(
                 cartEntry = CartReturnEntity(id = 1L, upc = item1.upc, quantity = 2, isReturned = false),
@@ -77,6 +91,7 @@ class TabletLayoutRobolectricTest {
             ),
         )
         val routePlan = WarehousePathfinder.buildOptimalCartRoute(
+            layout = layout,
             startZone = StartZone.FRONT_REGISTERS,
             cartItems = entries,
             coldPriorityFirst = true,
@@ -111,7 +126,8 @@ class TabletLayoutRobolectricTest {
 
     @Test
     fun floorMapScreen_showsSupportingSidePanel_onTablet() {
-        val item1 = WarehouseSeedCatalog.initialItems[10]
+        val (layout, allItems) = debugSeed()
+        val item1 = allItems[10]
         val entries = listOf(
             CartReturnWithItem(
                 cartEntry = CartReturnEntity(id = 1L, upc = item1.upc, quantity = 1, isReturned = false),
@@ -119,6 +135,7 @@ class TabletLayoutRobolectricTest {
             ),
         )
         val routePlan = WarehousePathfinder.buildOptimalCartRoute(
+            layout = layout,
             startZone = StartZone.FRONT_REGISTERS,
             cartItems = entries,
             coldPriorityFirst = true,
@@ -131,6 +148,7 @@ class TabletLayoutRobolectricTest {
                     singleItemRoute = null,
                     selectedStopNumber = 1,
                     startZone = StartZone.FRONT_REGISTERS,
+                    floorLayout = layout,
                     onSelectStartZone = {},
                     onSelectStop = {},
                     onClearSingleItemRoute = {},
@@ -148,16 +166,19 @@ class TabletLayoutRobolectricTest {
 
     @Test
     fun itemInfoScreen_showsTwoColumnBarcodeAndLocation_onTablet() {
-        val item = WarehouseSeedCatalog.initialItems[0]
+        val (layout, allItems) = debugSeed()
+        val item = allItems[0]
         composeRule.setContent {
             BayRouteTheme {
                 ItemInfoScreen(
                     item = item,
                     qtyInCart = 1,
+                    availableAisles = layout.standardAisleTags,
+                    availableDepartments = layout.departments,
                     onBack = {},
                     onAddToCart = {},
                     onRouteOnMap = {},
-                    onSaveItem = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onSaveItem = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
                 )
             }
         }
@@ -168,12 +189,12 @@ class TabletLayoutRobolectricTest {
     }
 
     @Test
-    fun mapEditorScreen_rendersCanvasAndInspector_onTablet() {
-        val layout = WarehouseFloorplan.defaultLayout
+    fun mapEditorScreen_rendersCanvasInspectorAndQuickCustomControls_onTablet() {
+        val (layout, allItems) = debugSeed()
         val mapEntity = WarehouseMapEntity(
             id = 1L,
-            name = "Main Wholesale Club #104",
-            storeCode = "CLUB-104",
+            name = "Test Club #104",
+            storeCode = "TEST-104",
             gridWidth = layout.gridWidth,
             gridHeight = layout.gridHeight,
             layoutJson = WarehouseFloorplan.encodeLayout(layout),
@@ -185,10 +206,12 @@ class TabletLayoutRobolectricTest {
                 MapEditorScreen(
                     warehouseMap = mapEntity,
                     initialLayout = layout,
-                    catalogItems = WarehouseSeedCatalog.initialItems.take(6),
+                    catalogItems = allItems.take(6),
                     onBack = {},
                     onSaveLayout = { _, _ -> },
                     onPinItemOnMap = { _, _, _, _ -> },
+                    onImportBackgroundImage = { _, _, cb -> cb(null) },
+                    onAnalyzeBackgroundImage = { _, _, _, _, cb -> cb(null) },
                 )
             }
         }
@@ -198,28 +221,30 @@ class TabletLayoutRobolectricTest {
         composeRule.onNodeWithTag("editor_save_button").assertIsDisplayed()
         composeRule.onNodeWithTag("editor_tool_ADD_ZONE").assertIsDisplayed()
         composeRule.onNodeWithTag("editor_tool_PIN_ITEM").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_grid_image_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_map_data_button").assertIsDisplayed()
     }
 
     @Test
     fun warehouseManagerSheet_listsMapsAndCreateAction() {
-        val layout = WarehouseFloorplan.defaultLayout
+        val (layout, _) = debugSeed()
         val map1 = WarehouseMapEntity(
             id = 1L,
-            name = "Main Club #104",
-            storeCode = "CLUB-104",
-            gridWidth = 26,
-            gridHeight = 32,
+            name = "Main Hub",
+            storeCode = "HUB-1",
+            gridWidth = layout.gridWidth,
+            gridHeight = layout.gridHeight,
             layoutJson = WarehouseFloorplan.encodeLayout(layout),
             createdAt = 1L,
             updatedAt = 1L,
         )
         val map2 = WarehouseMapEntity(
             id = 2L,
-            name = "Express Annex #208",
-            storeCode = "EXP-208",
-            gridWidth = 20,
-            gridHeight = 24,
-            layoutJson = WarehouseFloorplan.encodeLayout(WarehouseFloorplan.createCompactLayout()),
+            name = "Express Annex",
+            storeCode = "EXP-2",
+            gridWidth = 44,
+            gridHeight = 26,
+            layoutJson = WarehouseFloorplan.encodeLayout(WarehouseFloorplan.createEmptyLayout(44, 26)),
             createdAt = 2L,
             updatedAt = 2L,
         )
@@ -229,10 +254,11 @@ class TabletLayoutRobolectricTest {
                     maps = listOf(map1, map2),
                     activeMapId = 1L,
                     itemCounts = mapOf(1L to 52, 2L to 14),
+                    isDebugSeedAvailable = true,
                     onDismiss = {},
                     onSelectMap = {},
                     onEditMapLayout = {},
-                    onCreateMap = { _, _, _, _, _ -> },
+                    onCreateMap = { _, _, _, _, _, _ -> },
                     onRenameMap = { _, _, _ -> },
                     onDuplicateMap = {},
                     onDeleteMap = {},

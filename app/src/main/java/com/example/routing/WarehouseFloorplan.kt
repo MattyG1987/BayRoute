@@ -1,11 +1,13 @@
 package com.example.routing
 
-import com.example.data.model.Department
+import com.example.data.model.ElementOrientation
+import com.example.data.model.FloorDepartmentDefinition
 import com.example.data.model.GridPoint
 import com.example.data.model.PositionType
 import com.example.data.model.StartZone
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Serializable
@@ -15,15 +17,30 @@ enum class ZoneKind(
     val defaultSubLabel: String,
 ) {
     RACK("Steel Rack", "RACK", "Aisle Bays"),
-    COOLER("Walk-In Cooler", "WALK-IN COOLER", "Produce & Dairy"),
-    FREEZER("Freezer Case", "FREEZER CASES", "Frozen Foods"),
-    BAKERY_DELI("Bakery & Deli", "BAKERY & DELI", "Fresh Prep & Meat"),
-    CHECKOUT("Checkout", "CHECKOUT REGISTERS", "Cart Staging"),
-    RETURNS_DESK("Returns Desk", "RETURNS", "Service Desk"),
-    FRONT_FENCE("Front Fence", "FRONT FENCE", "Seasonal Impulse"),
-    ACTION_ALLEY_PAD("Action Alley Pad", "AA-PAD", "Center Alley"),
-    WALL_BAY("Perimeter Wall", "WALL BAY", "Department Wall"),
+    WALL("Structural Wall", "WALL", "Solid Barrier"),
+    COOLER("Walk-In Cooler", "COOLER", "Cold Storage"),
+    FREEZER("Freezer Case", "FREEZER", "Frozen Bay"),
+    BAKERY_DELI("Fresh / Prep Bay", "PREP", "Fresh Zone"),
+    CHECKOUT("Checkout", "CHECKOUT", "Staging"),
+    RETURNS_DESK("Service Desk", "RETURNS", "Desk"),
+    FRONT_FENCE("Front Fence", "FENCE", "Display"),
+    ACTION_ALLEY_PAD("Center Pad", "PAD", "Island"),
+    WALL_BAY("Perimeter Wall", "WALL BAY", "Department"),
 }
+
+@Serializable
+data class FloorZoneTypeDefinition(
+    val id: String,
+    val name: String,
+    val baseKind: ZoneKind,
+    val defaultLabel: String,
+    val defaultSubLabel: String = "",
+    val defaultWidth: Int = 2,
+    val defaultHeight: Int = 5,
+    val showEndcaps: Boolean = baseKind == ZoneKind.RACK,
+    val blocksPath: Boolean = true,
+    val customColorHex: String? = null,
+)
 
 @Serializable
 data class WarehouseZoneBlock(
@@ -35,7 +52,27 @@ data class WarehouseZoneBlock(
     val xEnd: Int,
     val yEnd: Int,
     val kind: ZoneKind,
-)
+    val orientation: ElementOrientation = ElementOrientation.AUTO,
+    val showEndcaps: Boolean = kind == ZoneKind.RACK,
+    val blocksPath: Boolean = true,
+    val customColorHex: String? = null,
+    val customTypeName: String? = null,
+) {
+    val widthCells: Int
+        get() = (xEnd - xStart + 1).coerceAtLeast(1)
+
+    val heightCells: Int
+        get() = (yEnd - yStart + 1).coerceAtLeast(1)
+
+    fun effectiveOrientation(): ElementOrientation {
+        return when (orientation) {
+            ElementOrientation.HORIZONTAL -> ElementOrientation.HORIZONTAL
+            ElementOrientation.VERTICAL -> ElementOrientation.VERTICAL
+            ElementOrientation.AUTO ->
+                if (widthCells > heightCells) ElementOrientation.HORIZONTAL else ElementOrientation.VERTICAL
+        }
+    }
+}
 
 @Serializable
 data class AisleLabelAnchor(
@@ -47,158 +84,74 @@ data class AisleLabelAnchor(
 
 @Serializable
 data class WarehouseFloorLayout(
-    val gridWidth: Int = 26,
-    val gridHeight: Int = 32,
-    val zones: List<WarehouseZoneBlock>,
-    val aisleAnchors: List<AisleLabelAnchor>,
+    val gridWidth: Int = WarehouseFloorplan.GRID_WIDTH,
+    val gridHeight: Int = WarehouseFloorplan.GRID_HEIGHT,
+    val zones: List<WarehouseZoneBlock> = emptyList(),
+    val aisleAnchors: List<AisleLabelAnchor> = emptyList(),
+    val customZoneTypes: List<FloorZoneTypeDefinition> = emptyList(),
+    val standardAisleTags: List<String> = emptyList(),
+    val departments: List<FloorDepartmentDefinition> = emptyList(),
+    val backgroundImagePath: String? = null,
+    val backgroundOpacity: Float = 0.35f,
 )
 
-enum class FloorplanTemplate(
+enum class FloorplanSizePreset(
     val title: String,
     val description: String,
     val gridWidth: Int,
     val gridHeight: Int,
 ) {
-    FULL_CLUB("Standard Club (26×32)", "12 numbered aisles, cooler, freezer, bakery, action alley & front end", 26, 32),
-    COMPACT_EXPRESS("Compact Express (20×24)", "6 numbered aisles, cooler, freezer & compact checkout staging", 20, 24),
-    BLANK_FLOOR("Blank Warehouse Grid", "Open floor perimeter with checkout & returns desk ready to customize", 26, 32),
+    STANDARD_PORTRAIT("26×32 Standard", "Balanced vertical warehouse grid", 26, 32),
+    WIDE_CLUB("44×26 Wide Club", "Horizontal wide-aisle store layout", 44, 26),
+    MEGA_FLOOR("56×36 Mega Club", "Large warehouse with multiple wings", 56, 36),
+    NARROW_DEEP("20×42 Deep Corridor", "Long narrow warehouse or backroom", 20, 42),
+    COMPACT_SQUARE("20×24 Compact", "Smaller express depot footprint", 20, 24),
 }
 
 object WarehouseFloorplan {
     const val GRID_WIDTH = 26
     const val GRID_HEIGHT = 32
+    const val MIN_GRID_SIZE = 10
+    const val MAX_GRID_SIZE = 80
 
     private val layoutJsonCodec = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
 
-    val zoneBlocks: List<WarehouseZoneBlock> = listOf(
-        // Top Perimeter
-        WarehouseZoneBlock("cooler", "WALK-IN COOLER", "Produce & Dairy", 1, 1, 8, 3, ZoneKind.COOLER),
-        WarehouseZoneBlock("bakery", "BAKERY & DELI", "Fresh Prep & Meat", 9, 1, 16, 3, ZoneKind.BAKERY_DELI),
-        WarehouseZoneBlock("freezer", "FREEZER CASES", "Frozen Foods", 17, 1, 24, 3, ZoneKind.FREEZER),
-
-        // Back Section Steel Racks (Y = 7..13) -> Aisles 7..12
-        WarehouseZoneBlock("rack_b1", "RACK B1", "A7 / A8", 3, 7, 4, 13, ZoneKind.RACK),
-        WarehouseZoneBlock("rack_b2", "RACK B2", "A8 / A9", 7, 7, 8, 13, ZoneKind.RACK),
-        WarehouseZoneBlock("rack_b3", "RACK B3", "A9 / A10", 11, 7, 12, 13, ZoneKind.RACK),
-        WarehouseZoneBlock("rack_b4", "RACK B4", "A10 / A11", 15, 7, 16, 13, ZoneKind.RACK),
-        WarehouseZoneBlock("rack_b5", "RACK B5", "A11 / A12", 19, 7, 20, 13, ZoneKind.RACK),
-        WarehouseZoneBlock("wall_elec", "ELECTRONICS", "Lockup & Office", 23, 7, 24, 13, ZoneKind.WALL_BAY),
-
-        // Center Action Alley Pallet Displays (Y = 16)
-        WarehouseZoneBlock("pad_west", "AA-W", "Action Alley", 6, 16, 6, 16, ZoneKind.ACTION_ALLEY_PAD),
-        WarehouseZoneBlock("pad_mid", "AA-C", "Action Alley", 12, 16, 12, 16, ZoneKind.ACTION_ALLEY_PAD),
-        WarehouseZoneBlock("pad_east", "AA-E", "Action Alley", 18, 16, 18, 16, ZoneKind.ACTION_ALLEY_PAD),
-
-        // Front Section Steel Racks (Y = 19..25) -> Aisles 1..6
-        WarehouseZoneBlock("rack_f1", "RACK F1", "A1 / A2", 3, 19, 4, 25, ZoneKind.RACK),
-        WarehouseZoneBlock("rack_f2", "RACK F2", "A2 / A3", 7, 19, 8, 25, ZoneKind.RACK),
-        WarehouseZoneBlock("rack_f3", "RACK F3", "A3 / A4", 11, 19, 12, 25, ZoneKind.RACK),
-        WarehouseZoneBlock("rack_f4", "RACK F4", "A4 / A5", 15, 19, 16, 25, ZoneKind.RACK),
-        WarehouseZoneBlock("rack_f5", "RACK F5", "A5 / A6", 19, 19, 20, 25, ZoneKind.RACK),
-        WarehouseZoneBlock("wall_seas", "SEASONAL", "Patio & Garden", 23, 19, 24, 25, ZoneKind.WALL_BAY),
-
-        // Front End (Y = 29..30)
-        WarehouseZoneBlock("returns", "RETURNS", "Service Desk", 1, 29, 3, 30, ZoneKind.RETURNS_DESK),
-        WarehouseZoneBlock("checkout", "CHECKOUT REGISTERS", "6-Wheel Cart Staging", 5, 29, 17, 30, ZoneKind.CHECKOUT),
-        WarehouseZoneBlock("fence", "FRONT FENCE", "Seasonal Impulse", 19, 29, 24, 30, ZoneKind.FRONT_FENCE),
-    )
-
-    val aisleAnchors: List<AisleLabelAnchor> = listOf(
-        AisleLabelAnchor("A1", "Apparel", 1.5f, 22.0f),
-        AisleLabelAnchor("A2", "HBC", 5.5f, 22.0f),
-        AisleLabelAnchor("A3", "Snacks", 9.5f, 22.0f),
-        AisleLabelAnchor("A4", "Grocery", 13.5f, 22.0f),
-        AisleLabelAnchor("A5", "Bev", 17.5f, 22.0f),
-        AisleLabelAnchor("A6", "Seasonal", 21.5f, 22.0f),
-        AisleLabelAnchor("A7", "Home", 1.5f, 10.0f),
-        AisleLabelAnchor("A8", "Paper", 5.5f, 10.0f),
-        AisleLabelAnchor("A9", "Clean", 9.5f, 10.0f),
-        AisleLabelAnchor("A10", "Hardlines", 13.5f, 10.0f),
-        AisleLabelAnchor("A11", "Auto", 17.5f, 10.0f),
-        AisleLabelAnchor("A12", "Elec", 21.5f, 10.0f),
-    )
-
-    val defaultLayout: WarehouseFloorLayout = WarehouseFloorLayout(
+    val blankLayout: WarehouseFloorLayout = WarehouseFloorLayout(
         gridWidth = GRID_WIDTH,
         gridHeight = GRID_HEIGHT,
-        zones = zoneBlocks,
-        aisleAnchors = aisleAnchors,
+        zones = emptyList(),
+        aisleAnchors = emptyList(),
+        customZoneTypes = emptyList(),
+        standardAisleTags = emptyList(),
+        departments = emptyList(),
     )
 
-    fun createLayoutFromTemplate(
-        template: FloorplanTemplate,
-        width: Int = template.gridWidth,
-        height: Int = template.gridHeight,
+    fun createEmptyLayout(
+        width: Int = GRID_WIDTH,
+        height: Int = GRID_HEIGHT,
+        preserveMetadataFrom: WarehouseFloorLayout? = null,
     ): WarehouseFloorLayout {
-        val safeW = width.coerceIn(14, 40)
-        val safeH = height.coerceIn(16, 44)
-        return when (template) {
-            FloorplanTemplate.FULL_CLUB -> {
-                if (safeW == GRID_WIDTH && safeH == GRID_HEIGHT) {
-                    defaultLayout
-                } else {
-                    scaleLayout(defaultLayout, safeW, safeH)
-                }
-            }
-            FloorplanTemplate.COMPACT_EXPRESS -> createCompactLayout(safeW, safeH)
-            FloorplanTemplate.BLANK_FLOOR -> createBlankLayout(safeW, safeH)
-        }
-    }
-
-    fun createCompactLayout(width: Int = 20, height: Int = 24): WarehouseFloorLayout {
-        val w = width.coerceIn(16, 36)
-        val h = height.coerceIn(18, 40)
-        val bottomY = h - 3
-        val zones = listOf(
-            WarehouseZoneBlock("c_cooler", "WALK-IN COOLER", "Dairy & Produce", 1, 1, 8, 3, ZoneKind.COOLER),
-            WarehouseZoneBlock("c_bakery", "FRESH DELI", "Grab & Go", 9, 1, 13, 3, ZoneKind.BAKERY_DELI),
-            WarehouseZoneBlock("c_freezer", "FREEZER", "Frozen", 14, 1, w - 2, 3, ZoneKind.FREEZER),
-            WarehouseZoneBlock("c_rack1", "RACK 1", "A1 / A2", 3, 7, 4, 13, ZoneKind.RACK),
-            WarehouseZoneBlock("c_rack2", "RACK 2", "A2 / A3", 7, 7, 8, 13, ZoneKind.RACK),
-            WarehouseZoneBlock("c_rack3", "RACK 3", "A3 / A4", 11, 7, 12, 13, ZoneKind.RACK),
-            WarehouseZoneBlock("c_rack4", "RACK 4", "A4 / A5", 15, 7, 16, 13, ZoneKind.RACK),
-            WarehouseZoneBlock("c_pad1", "AA-W", "Center Display", 5, 16, 5, 16, ZoneKind.ACTION_ALLEY_PAD),
-            WarehouseZoneBlock("c_pad2", "AA-E", "Center Display", 13, 16, 13, 16, ZoneKind.ACTION_ALLEY_PAD),
-            WarehouseZoneBlock("c_returns", "RETURNS", "Service", 1, bottomY, 3, bottomY + 1, ZoneKind.RETURNS_DESK),
-            WarehouseZoneBlock("c_checkout", "CHECKOUT", "Registers", 5, bottomY, (w - 6).coerceAtLeast(8), bottomY + 1, ZoneKind.CHECKOUT),
-            WarehouseZoneBlock("c_fence", "FENCE", "Impulse", (w - 4).coerceAtLeast(10), bottomY, w - 2, bottomY + 1, ZoneKind.FRONT_FENCE),
-        )
-        val anchors = listOf(
-            AisleLabelAnchor("A1", "Snacks", 1.5f, 10.0f),
-            AisleLabelAnchor("A2", "Grocery", 5.5f, 10.0f),
-            AisleLabelAnchor("A3", "Bev", 9.5f, 10.0f),
-            AisleLabelAnchor("A4", "Paper", 13.5f, 10.0f),
-            AisleLabelAnchor("A5", "Home", 17.5f, 10.0f),
-        )
+        val w = width.coerceIn(MIN_GRID_SIZE, MAX_GRID_SIZE)
+        val h = height.coerceIn(MIN_GRID_SIZE, MAX_GRID_SIZE)
         return WarehouseFloorLayout(
             gridWidth = w,
             gridHeight = h,
-            zones = zones,
-            aisleAnchors = anchors,
-        )
-    }
-
-    fun createBlankLayout(width: Int = GRID_WIDTH, height: Int = GRID_HEIGHT): WarehouseFloorLayout {
-        val w = width.coerceIn(14, 40)
-        val h = height.coerceIn(16, 44)
-        val bottomY = h - 3
-        return WarehouseFloorLayout(
-            gridWidth = w,
-            gridHeight = h,
-            zones = listOf(
-                WarehouseZoneBlock("b_returns", "RETURNS", "Service Desk", 1, bottomY, 3, bottomY + 1, ZoneKind.RETURNS_DESK),
-                WarehouseZoneBlock("b_checkout", "CHECKOUT", "Cart Staging", 5, bottomY, (w / 2 + 3).coerceAtMost(w - 2), bottomY + 1, ZoneKind.CHECKOUT),
-            ),
+            zones = emptyList(),
             aisleAnchors = emptyList(),
+            customZoneTypes = preserveMetadataFrom?.customZoneTypes ?: emptyList(),
+            standardAisleTags = preserveMetadataFrom?.standardAisleTags ?: emptyList(),
+            departments = preserveMetadataFrom?.departments ?: emptyList(),
+            backgroundImagePath = preserveMetadataFrom?.backgroundImagePath,
+            backgroundOpacity = preserveMetadataFrom?.backgroundOpacity ?: 0.35f,
         )
     }
 
     fun resizeLayout(layout: WarehouseFloorLayout, newWidth: Int, newHeight: Int): WarehouseFloorLayout {
-        val w = newWidth.coerceIn(14, 40)
-        val h = newHeight.coerceIn(16, 44)
+        val w = newWidth.coerceIn(MIN_GRID_SIZE, MAX_GRID_SIZE)
+        val h = newHeight.coerceIn(MIN_GRID_SIZE, MAX_GRID_SIZE)
         val clampedZones = layout.zones.mapNotNull { z ->
             val xs = z.xStart.coerceIn(1, w - 2)
             val ys = z.yStart.coerceIn(1, h - 2)
@@ -220,23 +173,30 @@ object WarehouseFloorplan {
         )
     }
 
-    private fun scaleLayout(source: WarehouseFloorLayout, targetW: Int, targetH: Int): WarehouseFloorLayout {
-        val sx = targetW.toFloat() / source.gridWidth.toFloat()
-        val sy = targetH.toFloat() / source.gridHeight.toFloat()
+    fun scaleLayout(source: WarehouseFloorLayout, targetW: Int, targetH: Int): WarehouseFloorLayout {
+        val w = targetW.coerceIn(MIN_GRID_SIZE, MAX_GRID_SIZE)
+        val h = targetH.coerceIn(MIN_GRID_SIZE, MAX_GRID_SIZE)
+        val sx = w.toFloat() / source.gridWidth.coerceAtLeast(1).toFloat()
+        val sy = h.toFloat() / source.gridHeight.coerceAtLeast(1).toFloat()
         val scaledZones = source.zones.map { z ->
-            val xs = (z.xStart * sx).roundToInt().coerceIn(1, targetW - 2)
-            val ys = (z.yStart * sy).roundToInt().coerceIn(1, targetH - 2)
-            val xe = (z.xEnd * sx).roundToInt().coerceIn(xs, targetW - 2)
-            val ye = (z.yEnd * sy).roundToInt().coerceIn(ys, targetH - 2)
+            val xs = (z.xStart * sx).roundToInt().coerceIn(1, w - 2)
+            val ys = (z.yStart * sy).roundToInt().coerceIn(1, h - 2)
+            val xe = (z.xEnd * sx).roundToInt().coerceIn(xs, w - 2)
+            val ye = (z.yEnd * sy).roundToInt().coerceIn(ys, h - 2)
             z.copy(xStart = xs, yStart = ys, xEnd = xe, yEnd = ye)
         }
         val scaledAnchors = source.aisleAnchors.map { a ->
             a.copy(
-                x = (a.x * sx).coerceIn(1f, (targetW - 2).toFloat()),
-                y = (a.y * sy).coerceIn(1f, (targetH - 2).toFloat()),
+                x = (a.x * sx).coerceIn(1f, (w - 2).toFloat()),
+                y = (a.y * sy).coerceIn(1f, (h - 2).toFloat()),
             )
         }
-        return WarehouseFloorLayout(targetW, targetH, scaledZones, scaledAnchors)
+        return source.copy(
+            gridWidth = w,
+            gridHeight = h,
+            zones = scaledZones,
+            aisleAnchors = scaledAnchors,
+        )
     }
 
     fun encodeLayout(layout: WarehouseFloorLayout): String {
@@ -244,20 +204,18 @@ object WarehouseFloorplan {
     }
 
     fun decodeLayout(raw: String): WarehouseFloorLayout {
-        if (raw.isBlank()) return defaultLayout
+        if (raw.isBlank()) return blankLayout
         return runCatching {
             layoutJsonCodec.decodeFromString(WarehouseFloorLayout.serializer(), raw)
-        }.getOrDefault(defaultLayout)
+        }.getOrDefault(blankLayout)
     }
 
     fun isWalkable(layout: WarehouseFloorLayout, x: Int, y: Int): Boolean {
         if (x <= 0 || x >= layout.gridWidth - 1 || y <= 0 || y >= layout.gridHeight - 1) return false
         return layout.zones.none { block ->
-            x in block.xStart..block.xEnd && y in block.yStart..block.yEnd
+            block.blocksPath && x in block.xStart..block.xEnd && y in block.yStart..block.yEnd
         }
     }
-
-    fun isWalkable(x: Int, y: Int): Boolean = isWalkable(defaultLayout, x, y)
 
     fun nearestWalkable(layout: WarehouseFloorLayout, target: GridPoint): GridPoint {
         val clamped = GridPoint(
@@ -275,10 +233,8 @@ object WarehouseFloorplan {
                 }
             }
         }
-        return GridPoint(layout.gridWidth / 2, (layout.gridHeight - 4).coerceAtLeast(1))
+        return GridPoint((layout.gridWidth / 2).coerceAtLeast(1), (layout.gridHeight / 2).coerceAtLeast(1))
     }
-
-    fun nearestWalkable(target: GridPoint): GridPoint = nearestWalkable(defaultLayout, target)
 
     fun resolveStartPoint(layout: WarehouseFloorLayout, startZone: StartZone): GridPoint {
         val zoneTarget = when (startZone) {
@@ -306,36 +262,18 @@ object WarehouseFloorplan {
         }
 
         val fallback = GridPoint(
-            x = ((startZone.gridX.toFloat() / GRID_WIDTH) * layout.gridWidth).roundToInt(),
-            y = ((startZone.gridY.toFloat() / GRID_HEIGHT) * layout.gridHeight).roundToInt(),
+            x = (startZone.relativeX * layout.gridWidth).roundToInt(),
+            y = (startZone.relativeY * layout.gridHeight).roundToInt(),
         )
         return nearestWalkable(layout, zoneTarget ?: fallback)
     }
 
-    val availableAisles: List<String> = listOf(
-        "Aisle 1",
-        "Aisle 2",
-        "Aisle 3",
-        "Aisle 4",
-        "Aisle 5",
-        "Aisle 6",
-        "Aisle 7",
-        "Aisle 8",
-        "Aisle 9",
-        "Aisle 10",
-        "Aisle 11",
-        "Aisle 12",
-        "Cooler 1",
-        "Cooler 2",
-        "Freezer 1",
-        "Freezer 2",
-        "Bakery Wall",
-        "Center Alley",
-        "Front Fence",
-    )
-
     fun availableAislesFor(layout: WarehouseFloorLayout): List<String> {
         val dynamic = LinkedHashSet<String>()
+        layout.standardAisleTags.forEach { tag ->
+            val trimmed = tag.trim()
+            if (trimmed.isNotEmpty()) dynamic.add(trimmed)
+        }
         layout.aisleAnchors.forEach { anchor ->
             val code = anchor.code.trim()
             if (code.startsWith("A", ignoreCase = true) && code.drop(1).all { it.isDigit() } && code.length > 1) {
@@ -346,40 +284,58 @@ object WarehouseFloorplan {
         }
         layout.zones.forEach { zone ->
             when (zone.kind) {
-                ZoneKind.COOLER -> {
-                    dynamic.add("Cooler 1")
-                    if (zone.label.isNotBlank()) dynamic.add(zone.label)
+                ZoneKind.WALL -> Unit
+                ZoneKind.CHECKOUT, ZoneKind.RETURNS_DESK -> Unit
+                else -> {
+                    if (zone.label.isNotBlank()) dynamic.add(zone.label.trim())
                 }
-                ZoneKind.FREEZER -> {
-                    dynamic.add("Freezer 1")
-                    if (zone.label.isNotBlank()) dynamic.add(zone.label)
-                }
-                ZoneKind.BAKERY_DELI -> dynamic.add("Bakery Wall")
-                ZoneKind.ACTION_ALLEY_PAD -> dynamic.add("Center Alley")
-                ZoneKind.FRONT_FENCE -> dynamic.add("Front Fence")
-                ZoneKind.WALL_BAY -> if (zone.label.isNotBlank()) dynamic.add(zone.label)
-                else -> Unit
             }
         }
-        availableAisles.forEach { dynamic.add(it) }
         return dynamic.toList()
     }
 
-    fun suggestCoordinates(
-        aisle: String,
-        positionType: PositionType,
-        department: Department,
-    ): GridPoint = suggestCoordinates(defaultLayout, aisle, positionType, department)
+    fun availableDepartmentsFor(layout: WarehouseFloorLayout): List<FloorDepartmentDefinition> {
+        return layout.departments
+    }
+
+    fun zoneTypesFor(layout: WarehouseFloorLayout): List<FloorZoneTypeDefinition> {
+        if (layout.customZoneTypes.isNotEmpty()) return layout.customZoneTypes
+        return ZoneKind.entries.map { kind ->
+            FloorZoneTypeDefinition(
+                id = kind.name.lowercase(),
+                name = kind.displayName,
+                baseKind = kind,
+                defaultLabel = kind.defaultLabel,
+                defaultSubLabel = kind.defaultSubLabel,
+                defaultWidth = when (kind) {
+                    ZoneKind.RACK -> 2
+                    ZoneKind.WALL -> 6
+                    ZoneKind.CHECKOUT -> 8
+                    ZoneKind.ACTION_ALLEY_PAD -> 1
+                    else -> 5
+                },
+                defaultHeight = when (kind) {
+                    ZoneKind.RACK -> 6
+                    ZoneKind.WALL -> 1
+                    ZoneKind.ACTION_ALLEY_PAD -> 1
+                    else -> 2
+                },
+                showEndcaps = kind == ZoneKind.RACK,
+                blocksPath = true,
+            )
+        }
+    }
 
     fun suggestCoordinates(
         layout: WarehouseFloorLayout,
         aisle: String,
         positionType: PositionType,
-        department: Department,
+        departmentName: String = "",
     ): GridPoint {
         val normalized = aisle.trim().lowercase()
+        val deptNorm = departmentName.trim().lowercase()
 
-        // 1. Check custom aisle anchors inside the map layout first
+        // 1. Match aisle anchor in the current floorplan layout
         val matchingAnchor = layout.aisleAnchors.firstOrNull { anchor ->
             val codeNorm = anchor.code.trim().lowercase()
             val num = Regex("\\d+").find(normalized)?.value
@@ -392,16 +348,49 @@ object WarehouseFloorplan {
             positionType != PositionType.FREEZER_CASE &&
             positionType != PositionType.FRONT_END_FENCE
         ) {
+            // Find closest rack to this aisle anchor so endcap coordinates adapt cleanly to horizontal OR vertical racks
+            val nearestRack = layout.zones
+                .filter { it.kind == ZoneKind.RACK }
+                .minByOrNull { rack ->
+                    val cx = (rack.xStart + rack.xEnd) / 2f
+                    val cy = (rack.yStart + rack.yEnd) / 2f
+                    abs(cx - matchingAnchor.x) + abs(cy - matchingAnchor.y)
+                }
+
+            if (nearestRack != null) {
+                val isHorizontal = nearestRack.effectiveOrientation() == ElementOrientation.HORIZONTAL
+                val midX = (nearestRack.xStart + nearestRack.xEnd) / 2
+                val midY = (nearestRack.yStart + nearestRack.yEnd) / 2
+                val target = if (isHorizontal) {
+                    when (positionType) {
+                        PositionType.LEFT_ENDCAP, PositionType.BACK_ENDCAP ->
+                            GridPoint((nearestRack.xStart - 1).coerceAtLeast(1), midY)
+                        PositionType.RIGHT_ENDCAP, PositionType.FRONT_ENDCAP ->
+                            GridPoint((nearestRack.xEnd + 1).coerceAtMost(layout.gridWidth - 2), midY)
+                        else -> GridPoint(matchingAnchor.x.roundToInt(), matchingAnchor.y.roundToInt())
+                    }
+                } else {
+                    when (positionType) {
+                        PositionType.FRONT_ENDCAP, PositionType.RIGHT_ENDCAP ->
+                            GridPoint(midX, (nearestRack.yEnd + 1).coerceAtMost(layout.gridHeight - 2))
+                        PositionType.BACK_ENDCAP, PositionType.LEFT_ENDCAP ->
+                            GridPoint(midX, (nearestRack.yStart - 1).coerceAtLeast(1))
+                        else -> GridPoint(matchingAnchor.x.roundToInt(), matchingAnchor.y.roundToInt())
+                    }
+                }
+                return nearestWalkable(layout, target)
+            }
+
             val baseX = matchingAnchor.x.roundToInt()
             val baseY = when (positionType) {
-                PositionType.FRONT_ENDCAP -> matchingAnchor.y.roundToInt() + 4
-                PositionType.BACK_ENDCAP -> matchingAnchor.y.roundToInt() - 4
+                PositionType.FRONT_ENDCAP -> matchingAnchor.y.roundToInt() + 3
+                PositionType.BACK_ENDCAP -> matchingAnchor.y.roundToInt() - 3
                 else -> matchingAnchor.y.roundToInt()
             }
             return nearestWalkable(layout, GridPoint(baseX, baseY))
         }
 
-        // 2. Check custom zone blocks in this layout (Cooler, Freezer, Bakery, Fence, Action Alley, Wall)
+        // 2. Match zone block by type/label/sublabel/department hint
         val matchingZone = when {
             normalized.contains("cooler") || positionType == PositionType.WALK_IN_COOLER ->
                 layout.zones.firstOrNull { it.kind == ZoneKind.COOLER }
@@ -414,93 +403,51 @@ object WarehouseFloorplan {
             normalized.contains("alley") || positionType == PositionType.CENTER_ACTION_ALLEY ->
                 layout.zones.firstOrNull { it.kind == ZoneKind.ACTION_ALLEY_PAD }
             else -> layout.zones.firstOrNull {
-                it.label.equals(aisle.trim(), ignoreCase = true) ||
-                    it.subLabel.equals(aisle.trim(), ignoreCase = true)
+                (aisle.isNotBlank() && (
+                    it.label.equals(aisle.trim(), ignoreCase = true) ||
+                        it.subLabel.equals(aisle.trim(), ignoreCase = true) ||
+                        it.label.lowercase().contains(normalized) ||
+                        it.subLabel.lowercase().contains(normalized)
+                    )) ||
+                    (deptNorm.isNotEmpty() && (
+                        it.label.lowercase().contains(deptNorm) ||
+                            it.subLabel.lowercase().contains(deptNorm)
+                        ))
             }
         }
         if (matchingZone != null) {
+            val isHorizontal = matchingZone.effectiveOrientation() == ElementOrientation.HORIZONTAL
             val cx = (matchingZone.xStart + matchingZone.xEnd) / 2
-            val cy = if (matchingZone.yEnd < layout.gridHeight / 2) {
-                matchingZone.yEnd + 1
-            } else {
-                matchingZone.yStart - 1
+            val cy = (matchingZone.yStart + matchingZone.yEnd) / 2
+            val target = when (positionType) {
+                PositionType.LEFT_ENDCAP -> GridPoint((matchingZone.xStart - 1).coerceAtLeast(1), cy)
+                PositionType.RIGHT_ENDCAP -> GridPoint((matchingZone.xEnd + 1).coerceAtMost(layout.gridWidth - 2), cy)
+                PositionType.BACK_ENDCAP -> if (isHorizontal) {
+                    GridPoint((matchingZone.xStart - 1).coerceAtLeast(1), cy)
+                } else {
+                    GridPoint(cx, (matchingZone.yStart - 1).coerceAtLeast(1))
+                }
+                PositionType.FRONT_ENDCAP -> if (isHorizontal) {
+                    GridPoint((matchingZone.xEnd + 1).coerceAtMost(layout.gridWidth - 2), cy)
+                } else {
+                    GridPoint(cx, (matchingZone.yEnd + 1).coerceAtMost(layout.gridHeight - 2))
+                }
+                else -> if (matchingZone.yEnd < layout.gridHeight / 2) {
+                    GridPoint(cx, matchingZone.yEnd + 1)
+                } else {
+                    GridPoint(cx, matchingZone.yStart - 1)
+                }
             }
-            return nearestWalkable(layout, GridPoint(cx, cy))
+            return nearestWalkable(layout, target)
         }
 
-        // 3. Fallback standard aisle mapping (scaled if map grid dimensions differ)
-        val rawDefault = when {
-            normalized.contains("cooler") || positionType == PositionType.WALK_IN_COOLER -> {
-                if (normalized.contains("2")) GridPoint(6, 4) else GridPoint(3, 4)
-            }
-            normalized.contains("freezer") || positionType == PositionType.FREEZER_CASE -> {
-                if (normalized.contains("2") || normalized.contains("3")) GridPoint(22, 4) else GridPoint(18, 4)
-            }
-            normalized.contains("bakery") || normalized.contains("deli") || normalized.contains("meat") -> {
-                GridPoint(12, 4)
-            }
-            normalized.contains("fence") || positionType == PositionType.FRONT_END_FENCE -> {
-                GridPoint(21, 28)
-            }
-            normalized.contains("alley") || positionType == PositionType.CENTER_ACTION_ALLEY -> {
-                when (department) {
-                    Department.APPAREL_HOME, Department.HEALTH_BEAUTY -> GridPoint(6, 15)
-                    Department.ELECTRONICS, Department.SEASONAL_PATIO, Department.HARDLINES_AUTO -> GridPoint(18, 15)
-                    else -> GridPoint(12, 15)
-                }
-            }
-            else -> {
-                val aisleNum = Regex("\\d+").find(normalized)?.value?.toIntOrNull()
-                when (aisleNum) {
-                    1 -> frontRackPoint(x = 2, rackCenterX = 3, positionType)
-                    2 -> frontRackPoint(x = 6, rackCenterX = 7, positionType)
-                    3 -> frontRackPoint(x = 10, rackCenterX = 11, positionType)
-                    4 -> frontRackPoint(x = 14, rackCenterX = 15, positionType)
-                    5 -> frontRackPoint(x = 18, rackCenterX = 19, positionType)
-                    6 -> frontRackPoint(x = 22, rackCenterX = 22, positionType)
-                    7 -> backRackPoint(x = 2, rackCenterX = 3, positionType)
-                    8 -> backRackPoint(x = 6, rackCenterX = 7, positionType)
-                    9 -> backRackPoint(x = 10, rackCenterX = 11, positionType)
-                    10 -> backRackPoint(x = 14, rackCenterX = 15, positionType)
-                    11 -> backRackPoint(x = 18, rackCenterX = 19, positionType)
-                    12 -> backRackPoint(x = 22, rackCenterX = 22, positionType)
-                    13, 14 -> backRackPoint(x = 10, rackCenterX = 11, positionType)
-                    15, 16 -> backRackPoint(x = 18, rackCenterX = 19, positionType)
-                    else -> when (department) {
-                        Department.PRODUCE_COOLER -> GridPoint(4, 4)
-                        Department.FREEZER -> GridPoint(20, 4)
-                        Department.BAKERY_DELI -> GridPoint(12, 4)
-                        Department.ELECTRONICS -> GridPoint(22, 10)
-                        Department.SEASONAL_PATIO -> GridPoint(22, 22)
-                        else -> GridPoint(14, 22)
-                    }
-                }
-            }
-        }
-        val scaled = if (layout.gridWidth == GRID_WIDTH && layout.gridHeight == GRID_HEIGHT) {
-            rawDefault
-        } else {
+        // 3. Generic fallback: center walkable area of this floorplan (zero hardcoded club layout)
+        return nearestWalkable(
+            layout,
             GridPoint(
-                x = ((rawDefault.x.toFloat() / GRID_WIDTH) * layout.gridWidth).roundToInt(),
-                y = ((rawDefault.y.toFloat() / GRID_HEIGHT) * layout.gridHeight).roundToInt(),
-            )
-        }
-        return nearestWalkable(layout, scaled)
-    }
-
-    private fun frontRackPoint(x: Int, rackCenterX: Int, positionType: PositionType): GridPoint {
-        return when (positionType) {
-            PositionType.FRONT_ENDCAP -> GridPoint(rackCenterX, 26)
-            PositionType.BACK_ENDCAP -> GridPoint(rackCenterX, 18)
-            else -> GridPoint(x, 22)
-        }
-    }
-
-    private fun backRackPoint(x: Int, rackCenterX: Int, positionType: PositionType): GridPoint {
-        return when (positionType) {
-            PositionType.FRONT_ENDCAP -> GridPoint(rackCenterX, 14)
-            PositionType.BACK_ENDCAP -> GridPoint(rackCenterX, 6)
-            else -> GridPoint(x, 10)
-        }
+                x = (layout.gridWidth / 2).coerceAtLeast(1),
+                y = (layout.gridHeight / 2).coerceAtLeast(1),
+            ),
+        )
     }
 }

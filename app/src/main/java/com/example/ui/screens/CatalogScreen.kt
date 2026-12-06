@@ -67,7 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.WarehouseItemEntity
-import com.example.data.model.Department
+import com.example.data.model.FloorDepartmentDefinition
 import com.example.data.model.PositionType
 import com.example.routing.WarehouseFloorplan
 import com.example.ui.components.ItemEditorBottomSheet
@@ -80,12 +80,12 @@ fun CatalogScreen(
     items: List<WarehouseItemEntity>,
     totalCatalogCount: Int,
     searchQuery: String,
-    selectedDepartment: Department?,
+    selectedDepartment: String?,
     onlyEndcaps: Boolean,
     onlyPerishable: Boolean,
     cartQuantityByUpc: Map<String, Int>,
     onSearchQueryChange: (String) -> Unit,
-    onSelectDepartment: (Department?) -> Unit,
+    onSelectDepartment: (String?) -> Unit,
     onToggleEndcaps: () -> Unit,
     onTogglePerishable: () -> Unit,
     onAddToCart: (WarehouseItemEntity) -> Unit,
@@ -97,7 +97,8 @@ fun CatalogScreen(
         name: String,
         brand: String,
         unitSize: String,
-        department: Department,
+        department: String,
+        departmentCode: String,
         aisle: String,
         shelfNumber: String,
         bayCode: String,
@@ -109,7 +110,8 @@ fun CatalogScreen(
         addToCartAfterSave: Boolean,
     ) -> Unit,
     modifier: Modifier = Modifier,
-    availableAisles: List<String> = WarehouseFloorplan.availableAisles,
+    availableAisles: List<String> = emptyList(),
+    availableDepartments: List<FloorDepartmentDefinition> = emptyList(),
     gridWidth: Int = WarehouseFloorplan.GRID_WIDTH,
     gridHeight: Int = WarehouseFloorplan.GRID_HEIGHT,
     onSaveItemWithGridPin: ((
@@ -118,7 +120,8 @@ fun CatalogScreen(
         name: String,
         brand: String,
         unitSize: String,
-        department: Department,
+        department: String,
+        departmentCode: String,
         aisle: String,
         shelfNumber: String,
         bayCode: String,
@@ -271,10 +274,10 @@ fun CatalogScreen(
                             },
                             modifier = Modifier.testTag("filter_cold_chip"),
                         )
-                        Department.entries.forEach { dept ->
+                        availableDepartments.forEach { dept ->
                             FilterChip(
-                                selected = selectedDepartment == dept,
-                                onClick = { onSelectDepartment(dept) },
+                                selected = selectedDepartment?.equals(dept.displayName, ignoreCase = true) == true,
+                                onClick = { onSelectDepartment(dept.displayName) },
                                 label = { Text(dept.shortCode) },
                             )
                         }
@@ -485,19 +488,20 @@ fun CatalogScreen(
         ItemEditorBottomSheet(
             existingItem = null,
             availableAisles = availableAisles,
+            availableDepartments = availableDepartments,
             gridWidth = gridWidth,
             gridHeight = gridHeight,
             onDismiss = { showAddSheet = false },
-            onSave = { upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap, perishable, bulky, addAfter ->
+            onSave = { upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap, perishable, bulky, addAfter ->
                 onSaveItem(
-                    upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap,
+                    upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap,
                     perishable, bulky, true, addAfter,
                 )
             },
             onSaveWithGridPin = onSaveItemWithGridPin?.let { handler ->
-                { upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap, perishable, bulky, addAfter, gx, gy ->
+                { upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap, perishable, bulky, addAfter, gx, gy ->
                     handler(
-                        upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap,
+                        upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap,
                         perishable, bulky, true, addAfter, gx, gy,
                     )
                 }
@@ -509,19 +513,20 @@ fun CatalogScreen(
         ItemEditorBottomSheet(
             existingItem = current,
             availableAisles = availableAisles,
+            availableDepartments = availableDepartments,
             gridWidth = gridWidth,
             gridHeight = gridHeight,
             onDismiss = { editingItem = null },
-            onSave = { upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap, perishable, bulky, _ ->
+            onSave = { upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap, perishable, bulky, _ ->
                 onSaveItem(
-                    upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap,
+                    upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap,
                     perishable, bulky, current.isCustom, false,
                 )
             },
             onSaveWithGridPin = onSaveItemWithGridPin?.let { handler ->
-                { upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap, perishable, bulky, _, gx, gy ->
+                { upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap, perishable, bulky, _, gx, gy ->
                     handler(
-                        upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap,
+                        upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap,
                         perishable, bulky, current.isCustom, false, gx, gy,
                     )
                 }

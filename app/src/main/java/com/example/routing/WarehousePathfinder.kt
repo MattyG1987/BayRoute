@@ -18,6 +18,8 @@ data class RouteStop(
 
 data class CartRoutePlan(
     val startZone: StartZone,
+    val currentOrigin: GridPoint,
+    val resumedFromItemName: String?,
     val stops: List<RouteStop>,
     val fullPath: List<GridPoint>,
     val totalSteps: Int,
@@ -51,14 +53,6 @@ object WarehousePathfinder {
         GridPoint(-1, 0),
     )
 
-    fun findShortestPath(rawStart: GridPoint, rawGoal: GridPoint): List<GridPoint> {
-        return findShortestPath(WarehouseFloorplan.defaultLayout, rawStart, rawGoal)
-    }
-
-    /**
-     * A* shortest walkable path between two grid cells on any warehouse floorplan layout.
-     * Adds a tiny turn cost so paths travel cleanly down aisles instead of zig-zagging.
-     */
     fun findShortestPath(
         layout: WarehouseFloorLayout,
         rawStart: GridPoint,
@@ -126,13 +120,6 @@ object WarehousePathfinder {
     }
 
     fun buildSingleItemRoute(
-        startZone: StartZone,
-        item: WarehouseItemEntity,
-    ): SingleItemRoute {
-        return buildSingleItemRoute(WarehouseFloorplan.defaultLayout, startZone, item)
-    }
-
-    fun buildSingleItemRoute(
         layout: WarehouseFloorLayout,
         startZone: StartZone,
         item: WarehouseItemEntity,
@@ -149,22 +136,13 @@ object WarehousePathfinder {
         )
     }
 
-    fun buildOptimalCartRoute(
-        startZone: StartZone,
-        cartItems: List<CartReturnWithItem>,
-        coldPriorityFirst: Boolean = true,
-    ): CartRoutePlan {
-        return buildOptimalCartRoute(
-            layout = WarehouseFloorplan.defaultLayout,
-            startZone = startZone,
-            cartItems = cartItems,
-            coldPriorityFirst = coldPriorityFirst,
-        )
-    }
-
     /**
      * Optimizes multi-stop 6-wheel cart return path using real walkable A* distances
      * on the active WarehouseFloorLayout.
+     *
+     * If one or more items in the cart have already been marked returned, routing resumes
+     * directly from the most recently returned item's location rather than restarting from
+     * the initial warehouse start zone.
      */
     fun buildOptimalCartRoute(
         layout: WarehouseFloorLayout,
@@ -172,18 +150,31 @@ object WarehousePathfinder {
         cartItems: List<CartReturnWithItem>,
         coldPriorityFirst: Boolean = true,
     ): CartRoutePlan {
+        val lastReturned = cartItems
+            .filter { it.cartEntry.isReturned }
+            .maxByOrNull { it.cartEntry.returnedAt ?: it.cartEntry.addedAt }
+
+        val startPoint = if (lastReturned != null) {
+            WarehouseFloorplan.nearestWalkable(
+                layout,
+                GridPoint(lastReturned.item.gridX, lastReturned.item.gridY),
+            )
+        } else {
+            WarehouseFloorplan.resolveStartPoint(layout, startZone)
+        }
+
         val pending = cartItems.filter { !it.cartEntry.isReturned }
         if (pending.isEmpty()) {
             return CartRoutePlan(
                 startZone = startZone,
+                currentOrigin = startPoint,
+                resumedFromItemName = lastReturned?.item?.name,
                 stops = emptyList(),
                 fullPath = emptyList(),
                 totalSteps = 0,
                 estimatedMinutes = 0,
             )
         }
-
-        val startPoint = WarehouseFloorplan.resolveStartPoint(layout, startZone)
 
         // Group items at identical walkable coordinates so cashier doesn't make duplicate stops
         val groupedByPoint = pending.groupBy {
@@ -247,6 +238,8 @@ object WarehousePathfinder {
 
         return CartRoutePlan(
             startZone = startZone,
+            currentOrigin = startPoint,
+            resumedFromItemName = lastReturned?.item?.name,
             stops = stops,
             fullPath = combinedPath,
             totalSteps = totalSteps,

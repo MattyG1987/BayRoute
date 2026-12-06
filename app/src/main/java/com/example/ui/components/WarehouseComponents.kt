@@ -69,8 +69,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.WarehouseItemEntity
-import com.example.data.local.WarehouseSeedCatalog
-import com.example.data.model.Department
+import com.example.data.model.FloorDepartmentDefinition
 import com.example.data.model.PositionType
 import com.example.routing.WarehouseFloorplan
 import com.example.ui.theme.BulkySlate
@@ -92,7 +91,7 @@ fun ItemTagBadges(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         StatusPill(
-            text = item.department.shortCode,
+            text = item.departmentCode.ifBlank { item.department.take(4).uppercase() },
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
             icon = {
@@ -106,6 +105,8 @@ fun ItemTagBadges(
         if (!item.endcapLabel.isNullOrBlank() ||
             item.positionType == PositionType.FRONT_ENDCAP ||
             item.positionType == PositionType.BACK_ENDCAP ||
+            item.positionType == PositionType.LEFT_ENDCAP ||
+            item.positionType == PositionType.RIGHT_ENDCAP ||
             item.positionType == PositionType.CENTER_ACTION_ALLEY ||
             item.positionType == PositionType.FRONT_END_FENCE
         ) {
@@ -223,7 +224,7 @@ fun ItemLocationBanner(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = item.department.displayName,
+                    text = item.department,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -261,19 +262,11 @@ fun ItemLocationBanner(
 @Composable
 fun ManualUpcDialog(
     initialCode: String = "",
+    sampleItems: List<WarehouseItemEntity> = emptyList(),
     onDismiss: () -> Unit,
     onLookup: (String) -> Unit,
 ) {
     var code by remember(initialCode) { mutableStateOf(initialCode) }
-    val sampleItems = remember {
-        listOf(
-            WarehouseSeedCatalog.initialItems[10], // Coffee Aisle 3
-            WarehouseSeedCatalog.initialItems[19], // Water Aisle 5
-            WarehouseSeedCatalog.initialItems[26], // Action Alley
-            WarehouseSeedCatalog.initialItems[45], // Eggs Cooler 1
-            WarehouseSeedCatalog.initialItems[52], // Freezer
-        )
-    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -313,29 +306,31 @@ fun ManualUpcDialog(
                         .fillMaxWidth()
                         .testTag("manual_upc_input"),
                 )
-                Text(
-                    text = "Quick Test Barcodes (Offline Catalog)",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    sampleItems.forEach { sample ->
-                        FilterChip(
-                            selected = code == sample.upc,
-                            onClick = {
-                                onLookup(sample.upc)
-                                onDismiss()
-                            },
-                            label = {
-                                Text(
-                                    text = "${sample.aisle}: ${sample.name.take(16)}…",
-                                    maxLines = 1,
-                                )
-                            },
-                        )
+                if (sampleItems.isNotEmpty()) {
+                    Text(
+                        text = "Quick Catalog Lookups",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        sampleItems.take(5).forEach { sample ->
+                            FilterChip(
+                                selected = code == sample.upc,
+                                onClick = {
+                                    onLookup(sample.upc)
+                                    onDismiss()
+                                },
+                                label = {
+                                    Text(
+                                        text = "${sample.aisle}: ${sample.name.take(16)}…",
+                                        maxLines = 1,
+                                    )
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -368,7 +363,8 @@ fun ItemEditorBottomSheet(
     existingItem: WarehouseItemEntity?,
     prefilledUpc: String = "",
     addToCartOption: Boolean = false,
-    availableAisles: List<String> = WarehouseFloorplan.availableAisles,
+    availableAisles: List<String> = emptyList(),
+    availableDepartments: List<FloorDepartmentDefinition> = emptyList(),
     gridWidth: Int = WarehouseFloorplan.GRID_WIDTH,
     gridHeight: Int = WarehouseFloorplan.GRID_HEIGHT,
     onDismiss: () -> Unit,
@@ -378,7 +374,8 @@ fun ItemEditorBottomSheet(
         name: String,
         brand: String,
         unitSize: String,
-        department: Department,
+        department: String,
+        departmentCode: String,
         aisle: String,
         shelfNumber: String,
         bayCode: String,
@@ -394,7 +391,8 @@ fun ItemEditorBottomSheet(
         name: String,
         brand: String,
         unitSize: String,
-        department: Department,
+        department: String,
+        departmentCode: String,
         aisle: String,
         shelfNumber: String,
         bayCode: String,
@@ -416,8 +414,15 @@ fun ItemEditorBottomSheet(
     var name by remember(existingItem) { mutableStateOf(existingItem?.name ?: "") }
     var brand by remember(existingItem) { mutableStateOf(existingItem?.brand ?: "") }
     var unitSize by remember(existingItem) { mutableStateOf(existingItem?.unitSize ?: "") }
-    var department by remember(existingItem) {
-        mutableStateOf(existingItem?.department ?: Department.DRY_GROCERY)
+    var department by remember(existingItem, availableDepartments) {
+        mutableStateOf(existingItem?.department ?: availableDepartments.firstOrNull()?.displayName ?: "General")
+    }
+    var departmentCode by remember(existingItem, availableDepartments) {
+        mutableStateOf(
+            existingItem?.departmentCode?.ifBlank { existingItem.department.take(4).uppercase() }
+                ?: availableDepartments.firstOrNull()?.shortCode
+                ?: "GEN",
+        )
     }
     var aisle by remember(existingItem, availableAisles) {
         mutableStateOf(existingItem?.aisle ?: availableAisles.firstOrNull() ?: "Aisle 1")
@@ -425,7 +430,7 @@ fun ItemEditorBottomSheet(
     var shelfNumber by remember(existingItem) {
         mutableStateOf(existingItem?.shelfNumber ?: "Shelf 2 (Mid)")
     }
-    var bayCode by remember(existingItem) { mutableStateOf(existingItem?.bayCode ?: "A4-B2") }
+    var bayCode by remember(existingItem) { mutableStateOf(existingItem?.bayCode ?: "A1-B1") }
     var positionType by remember(existingItem) {
         mutableStateOf(existingItem?.positionType ?: PositionType.AISLE_SHELF)
     }
@@ -523,38 +528,57 @@ fun ItemEditorBottomSheet(
                 )
             }
 
-            // Department Dropdown
-            ExposedDropdownMenuBox(
-                expanded = deptMenuExpanded,
-                onExpandedChange = { deptMenuExpanded = !deptMenuExpanded },
-            ) {
-                OutlinedTextField(
-                    value = department.displayName,
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Department") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = deptMenuExpanded) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor(MenuAnchorType.PrimaryNotEditable),
-                )
-                ExposedDropdownMenu(
-                    expanded = deptMenuExpanded,
-                    onDismissRequest = { deptMenuExpanded = false },
-                ) {
-                    Department.entries.forEach { dept ->
-                        DropdownMenuItem(
-                            text = { Text(dept.displayName) },
-                            onClick = {
-                                department = dept
-                                if (dept == Department.PRODUCE_COOLER || dept == Department.FREEZER || dept == Department.BAKERY_DELI) {
-                                    isPerishable = true
+            // Customizable Department + Code (supports picking from map presets or typing custom)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(modifier = Modifier.weight(1.5f)) {
+                    OutlinedTextField(
+                        value = department,
+                        onValueChange = { department = it },
+                        label = { Text("Department") },
+                        singleLine = true,
+                        trailingIcon = if (availableDepartments.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { deptMenuExpanded = true }) {
+                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = "Pick floorplan department")
                                 }
-                                deptMenuExpanded = false
-                            },
-                        )
+                            }
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (availableDepartments.isNotEmpty()) {
+                        DropdownMenu(
+                            expanded = deptMenuExpanded,
+                            onDismissRequest = { deptMenuExpanded = false },
+                        ) {
+                            availableDepartments.forEach { dept ->
+                                DropdownMenuItem(
+                                    text = { Text("${dept.displayName} (${dept.shortCode})") },
+                                    onClick = {
+                                        department = dept.displayName
+                                        departmentCode = dept.shortCode
+                                        if (dept.isPerishableDefault) {
+                                            isPerishable = true
+                                        }
+                                        if (existingItem == null && dept.defaultAisleHint.isNotBlank()) {
+                                            aisle = dept.defaultAisleHint
+                                        }
+                                        deptMenuExpanded = false
+                                    },
+                                )
+                            }
+                        }
                     }
                 }
+                OutlinedTextField(
+                    value = departmentCode,
+                    onValueChange = { departmentCode = it.uppercase().take(6) },
+                    label = { Text("Code") },
+                    singleLine = true,
+                    textStyle = MonoCodeStyle,
+                    modifier = Modifier.weight(0.75f),
+                )
             }
 
             // Aisle & Position Type
@@ -640,6 +664,8 @@ fun ItemEditorBottomSheet(
 
             if (positionType == PositionType.FRONT_ENDCAP ||
                 positionType == PositionType.BACK_ENDCAP ||
+                positionType == PositionType.LEFT_ENDCAP ||
+                positionType == PositionType.RIGHT_ENDCAP ||
                 positionType == PositionType.CENTER_ACTION_ALLEY ||
                 positionType == PositionType.FRONT_END_FENCE
             ) {
@@ -647,7 +673,7 @@ fun ItemEditorBottomSheet(
                     value = endcapLabel,
                     onValueChange = { endcapLabel = it },
                     label = { Text("Endcap / Display Label (Optional)") },
-                    placeholder = { Text("e.g. Front Endcap • Aisle 4") },
+                    placeholder = { Text("e.g. Left Endcap • Aisle 4") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -760,6 +786,8 @@ fun ItemEditorBottomSheet(
                 }
                 Button(
                     onClick = {
+                        val cleanDept = department.trim().ifEmpty { "General" }
+                        val cleanCode = departmentCode.trim().ifEmpty { cleanDept.take(4).uppercase() }
                         if (onSaveWithGridPin != null) {
                             onSaveWithGridPin(
                                 upc,
@@ -767,7 +795,8 @@ fun ItemEditorBottomSheet(
                                 name,
                                 brand,
                                 unitSize,
-                                department,
+                                cleanDept,
+                                cleanCode,
                                 aisle,
                                 shelfNumber,
                                 bayCode,
@@ -786,7 +815,8 @@ fun ItemEditorBottomSheet(
                                 name,
                                 brand,
                                 unitSize,
-                                department,
+                                cleanDept,
+                                cleanCode,
                                 aisle,
                                 shelfNumber,
                                 bayCode,

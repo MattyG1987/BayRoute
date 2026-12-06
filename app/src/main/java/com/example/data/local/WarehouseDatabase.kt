@@ -10,7 +10,6 @@ import androidx.room.TypeConverter
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
-import com.example.data.model.Department
 import com.example.data.model.PositionType
 import com.example.routing.WarehouseFloorplan
 import kotlinx.coroutines.CoroutineScope
@@ -18,13 +17,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class WarehouseConverters {
-    @TypeConverter
-    fun fromDepartment(value: Department): String = value.name
-
-    @TypeConverter
-    fun toDepartment(value: String): Department =
-        runCatching { Department.valueOf(value) }.getOrDefault(Department.DRY_GROCERY)
-
     @TypeConverter
     fun fromPositionType(value: PositionType): String = value.name
 
@@ -39,7 +31,7 @@ class WarehouseConverters {
         WarehouseItemEntity::class,
         CartReturnEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 @TypeConverters(WarehouseConverters::class)
@@ -53,8 +45,8 @@ abstract class WarehouseDatabase : RoomDatabase() {
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 val now = System.currentTimeMillis()
-                val defaultLayout = WarehouseFloorplan.defaultLayout
-                val layoutJson = WarehouseFloorplan.encodeLayout(defaultLayout)
+                val blankLayout = WarehouseFloorplan.blankLayout
+                val layoutJson = WarehouseFloorplan.encodeLayout(blankLayout)
 
                 db.execSQL(
                     """
@@ -73,10 +65,10 @@ abstract class WarehouseDatabase : RoomDatabase() {
 
                 val mapValues = ContentValues().apply {
                     put("id", DEFAULT_WAREHOUSE_MAP_ID)
-                    put("name", "Main Wholesale Club #104")
-                    put("storeCode", "CLUB-104")
-                    put("gridWidth", defaultLayout.gridWidth)
-                    put("gridHeight", defaultLayout.gridHeight)
+                    put("name", "Warehouse #1")
+                    put("storeCode", "WH-1")
+                    put("gridWidth", blankLayout.gridWidth)
+                    put("gridHeight", blankLayout.gridHeight)
                     put("layoutJson", layoutJson)
                     put("createdAt", now)
                     put("updatedAt", now)
@@ -162,44 +154,87 @@ abstract class WarehouseDatabase : RoomDatabase() {
             }
         }
 
-        fun getInstance(context: Context): WarehouseDatabase {
-            return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: buildDatabase(context).also { INSTANCE = it }
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `warehouse_items` ADD COLUMN `departmentCode` TEXT NOT NULL DEFAULT ''",
+                )
+                val legacyMap = mapOf(
+                    "PRODUCE_COOLER" to ("Walk-In Produce & Dairy" to "COOL"),
+                    "FREEZER" to ("Frozen Foods" to "FRZ"),
+                    "BAKERY_DELI" to ("Bakery, Meat & Deli" to "DELI"),
+                    "BEVERAGES" to ("Beverages & Water" to "BEV"),
+                    "DRY_GROCERY" to ("Dry Grocery & Canned" to "GROC"),
+                    "SNACKS_CANDY" to ("Snacks, Coffee & Candy" to "SNCK"),
+                    "HEALTH_BEAUTY" to ("Health, Beauty & Pharmacy" to "HBC"),
+                    "APPAREL_HOME" to ("Apparel & Home Goods" to "HOME"),
+                    "PAPER_CLEANING" to ("Paper & Cleaning" to "PAPR"),
+                    "HARDLINES_AUTO" to ("Hardware, Auto & Tools" to "AUTO"),
+                    "ELECTRONICS" to ("Electronics & Office" to "ELEC"),
+                    "SEASONAL_PATIO" to ("Seasonal & Action Alley" to "SEAS"),
+                )
+                legacyMap.forEach { (enumName, pair) ->
+                    db.execSQL(
+                        "UPDATE `warehouse_items` SET `department` = ?, `departmentCode` = ? WHERE `department` = ?",
+                        arrayOf(pair.first, pair.second, enumName),
+                    )
+                }
             }
         }
 
-        private fun buildDatabase(context: Context): WarehouseDatabase {
+        fun getInstance(context: Context): WarehouseDatabase {
+            val appCtx = context.applicationContext
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: buildDatabase(appCtx).also { INSTANCE = it }
+            }
+        }
+
+        private fun buildDatabase(appContext: Context): WarehouseDatabase {
             lateinit var db: WarehouseDatabase
             db = Room.databaseBuilder(
-                context.applicationContext,
+                appContext,
                 WarehouseDatabase::class.java,
                 "bayroute_warehouse.db",
             )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .addCallback(
                     object : Callback() {
                         override fun onCreate(supportDb: SupportSQLiteDatabase) {
                             super.onCreate(supportDb)
                             CoroutineScope(Dispatchers.IO).launch {
                                 val now = System.currentTimeMillis()
-                                val defaultLayout = WarehouseFloorplan.defaultLayout
-                                db.warehouseDao().insertMapIgnore(
-                                    WarehouseMapEntity(
-                                        id = DEFAULT_WAREHOUSE_MAP_ID,
-                                        name = "Main Wholesale Club #104",
-                                        storeCode = "CLUB-104",
-                                        gridWidth = defaultLayout.gridWidth,
-                                        gridHeight = defaultLayout.gridHeight,
-                                        layoutJson = WarehouseFloorplan.encodeLayout(defaultLayout),
-                                        createdAt = now,
-                                        updatedAt = now,
-                                    ),
-                                )
-                                db.warehouseDao().insertAllIgnore(
-                                    WarehouseSeedCatalog.initialItems.map {
-                                        it.copy(mapId = DEFAULT_WAREHOUSE_MAP_ID)
-                                    },
-                                )
+                                val debugSeed = WarehouseSeedLoader.loadDebugSeed(appContext)
+                                if (debugSeed != null) {
+                                    db.warehouseDao().insertMapIgnore(
+                                        WarehouseMapEntity(
+                                            id = DEFAULT_WAREHOUSE_MAP_ID,
+                                            name = debugSeed.mapName,
+                                            storeCode = debugSeed.storeCode,
+                                            gridWidth = debugSeed.layout.gridWidth,
+                                            gridHeight = debugSeed.layout.gridHeight,
+                                            layoutJson = WarehouseFloorplan.encodeLayout(debugSeed.layout),
+                                            createdAt = now,
+                                            updatedAt = now,
+                                        ),
+                                    )
+                                    db.warehouseDao().insertAllIgnore(
+                                        debugSeed.items.map { it.toEntity(DEFAULT_WAREHOUSE_MAP_ID) },
+                                    )
+                                } else {
+                                    val blankLayout = WarehouseFloorplan.blankLayout
+                                    db.warehouseDao().insertMapIgnore(
+                                        WarehouseMapEntity(
+                                            id = DEFAULT_WAREHOUSE_MAP_ID,
+                                            name = "Main Warehouse",
+                                            storeCode = "WH-01",
+                                            gridWidth = blankLayout.gridWidth,
+                                            gridHeight = blankLayout.gridHeight,
+                                            layoutJson = WarehouseFloorplan.encodeLayout(blankLayout),
+                                            createdAt = now,
+                                            updatedAt = now,
+                                        ),
+                                    )
+                                }
                             }
                         }
                     },

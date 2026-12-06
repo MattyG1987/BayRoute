@@ -1,44 +1,54 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AddBox
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowLeft
 import androidx.compose.material.icons.rounded.ArrowRight
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.ZoomIn
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -57,8 +67,8 @@ import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -69,17 +79,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.WarehouseItemEntity
 import com.example.data.local.WarehouseMapEntity
+import com.example.data.model.ElementOrientation
+import com.example.data.model.FloorDepartmentDefinition
 import com.example.data.model.GridPoint
 import com.example.routing.AisleLabelAnchor
-import com.example.routing.FloorplanTemplate
+import com.example.routing.FloorZoneTypeDefinition
+import com.example.routing.FloorplanDetectionResult
 import com.example.routing.WarehouseFloorLayout
 import com.example.routing.WarehouseFloorplan
 import com.example.routing.WarehouseZoneBlock
@@ -97,6 +112,8 @@ fun MapEditorScreen(
     onBack: () -> Unit,
     onSaveLayout: (mapId: Long, WarehouseFloorLayout) -> Unit,
     onPinItemOnMap: (mapId: Long, upc: String, gridX: Int, gridY: Int) -> Unit,
+    onImportBackgroundImage: (mapId: Long, Uri, (String?) -> Unit) -> Unit,
+    onAnalyzeBackgroundImage: (imagePath: String, gridW: Int, gridH: Int, sensitivity: Float, (FloorplanDetectionResult?) -> Unit) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var draftLayout by remember(warehouseMap?.id, initialLayout) { mutableStateOf(initialLayout) }
@@ -104,6 +121,9 @@ fun MapEditorScreen(
 
     var activeTool by remember { mutableStateOf(EditorTool.SELECT) }
     var drawZoneKind by remember { mutableStateOf(ZoneKind.RACK) }
+    var drawOrientation by remember { mutableStateOf(ElementOrientation.AUTO) }
+    var activeCustomPreset by remember { mutableStateOf<FloorZoneTypeDefinition?>(null) }
+
     var selectedZoneId by remember { mutableStateOf<String?>(null) }
     var selectedAisleIndex by remember { mutableStateOf<Int?>(null) }
     var selectedPinItemUpc by remember(catalogItems) {
@@ -113,6 +133,10 @@ fun MapEditorScreen(
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
     var showGridConfigDialog by remember { mutableStateOf(false) }
+    var showMapDataDialog by remember { mutableStateOf(false) }
+    var compactInspectorExpanded by remember { mutableStateOf(true) }
+    var isAnalyzingImage by remember { mutableStateOf(false) }
+    var lastDetectionSummary by remember { mutableStateOf<String?>(null) }
 
     fun pushLayoutChange(nextLayout: WarehouseFloorLayout) {
         undoStack.add(draftLayout)
@@ -128,6 +152,26 @@ fun MapEditorScreen(
         }
     }
 
+    fun buildPlacedZone(xs: Int, ys: Int, xe: Int, ye: Int): WarehouseZoneBlock {
+        val preset = activeCustomPreset
+        val baseKind = preset?.baseKind ?: drawZoneKind
+        return WarehouseZoneBlock(
+            id = "z_${UUID.randomUUID().toString().take(8)}",
+            label = preset?.defaultLabel ?: baseKind.defaultLabel,
+            subLabel = preset?.defaultSubLabel ?: baseKind.defaultSubLabel,
+            xStart = xs,
+            yStart = ys,
+            xEnd = xe,
+            yEnd = ye,
+            kind = baseKind,
+            orientation = drawOrientation,
+            showEndcaps = preset?.showEndcaps ?: (baseKind == ZoneKind.RACK),
+            blocksPath = preset?.blocksPath ?: true,
+            customColorHex = preset?.customColorHex,
+            customTypeName = preset?.name,
+        )
+    }
+
     fun handleTapCell(cell: GridPoint) {
         when (activeTool) {
             EditorTool.SELECT -> {
@@ -136,24 +180,23 @@ fun MapEditorScreen(
                 }
                 selectedZoneId = hitZone?.id
                 selectedAisleIndex = null
+                if (hitZone != null) compactInspectorExpanded = true
             }
 
             EditorTool.ADD_ZONE -> {
-                val (defaultW, defaultH) = defaultSizeForZone(drawZoneKind)
+                val preset = activeCustomPreset
+                val rawW = preset?.defaultWidth ?: defaultSizeForZone(drawZoneKind, drawOrientation).first
+                val rawH = preset?.defaultHeight ?: defaultSizeForZone(drawZoneKind, drawOrientation).second
+                val (placedW, placedH) = when (drawOrientation) {
+                    ElementOrientation.HORIZONTAL -> max(rawW, rawH) to min(rawW, rawH)
+                    ElementOrientation.VERTICAL -> min(rawW, rawH) to max(rawW, rawH)
+                    ElementOrientation.AUTO -> rawW to rawH
+                }
                 val xs = cell.x.coerceIn(1, (draftLayout.gridWidth - 2).coerceAtLeast(1))
                 val ys = cell.y.coerceIn(1, (draftLayout.gridHeight - 2).coerceAtLeast(1))
-                val xe = (xs + defaultW - 1).coerceAtMost(draftLayout.gridWidth - 2)
-                val ye = (ys + defaultH - 1).coerceAtMost(draftLayout.gridHeight - 2)
-                val newZone = WarehouseZoneBlock(
-                    id = "z_${UUID.randomUUID().toString().take(8)}",
-                    label = drawZoneKind.defaultLabel,
-                    subLabel = drawZoneKind.defaultSubLabel,
-                    xStart = xs,
-                    yStart = ys,
-                    xEnd = xe,
-                    yEnd = ye,
-                    kind = drawZoneKind,
-                )
+                val xe = (xs + placedW - 1).coerceAtMost(draftLayout.gridWidth - 2)
+                val ye = (ys + placedH - 1).coerceAtMost(draftLayout.gridHeight - 2)
+                val newZone = buildPlacedZone(xs, ys, xe, ye)
                 pushLayoutChange(draftLayout.copy(zones = draftLayout.zones + newZone))
                 selectedZoneId = newZone.id
                 selectedAisleIndex = null
@@ -167,11 +210,20 @@ fun MapEditorScreen(
                     x = cell.x.toFloat(),
                     y = cell.y.toFloat(),
                 )
-                val updated = draftLayout.copy(aisleAnchors = draftLayout.aisleAnchors + newAnchor)
+                val nextTags = if (draftLayout.standardAisleTags.any { it.equals("Aisle $nextNum", ignoreCase = true) }) {
+                    draftLayout.standardAisleTags
+                } else {
+                    draftLayout.standardAisleTags + "Aisle $nextNum"
+                }
+                val updated = draftLayout.copy(
+                    aisleAnchors = draftLayout.aisleAnchors + newAnchor,
+                    standardAisleTags = nextTags,
+                )
                 pushLayoutChange(updated)
                 selectedAisleIndex = updated.aisleAnchors.lastIndex
                 selectedZoneId = null
                 activeTool = EditorTool.SELECT
+                compactInspectorExpanded = true
             }
 
             EditorTool.PIN_ITEM -> {
@@ -188,16 +240,7 @@ fun MapEditorScreen(
         val xe = max(start.x, end.x).coerceIn(xs, draftLayout.gridWidth - 2)
         val ys = min(start.y, end.y).coerceIn(1, draftLayout.gridHeight - 2)
         val ye = max(start.y, end.y).coerceIn(ys, draftLayout.gridHeight - 2)
-        val newZone = WarehouseZoneBlock(
-            id = "z_${UUID.randomUUID().toString().take(8)}",
-            label = drawZoneKind.defaultLabel,
-            subLabel = drawZoneKind.defaultSubLabel,
-            xStart = xs,
-            yStart = ys,
-            xEnd = xe,
-            yEnd = ye,
-            kind = drawZoneKind,
-        )
+        val newZone = buildPlacedZone(xs, ys, xe, ye)
         pushLayoutChange(draftLayout.copy(zones = draftLayout.zones + newZone))
         selectedZoneId = newZone.id
         selectedAisleIndex = null
@@ -221,7 +264,7 @@ fun MapEditorScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -232,7 +275,7 @@ fun MapEditorScreen(
                     IconButton(
                         onClick = onBack,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(44.dp)
                             .testTag("editor_back_button"),
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
@@ -241,6 +284,7 @@ fun MapEditorScreen(
                         Text(
                             text = "Floor Map Editor",
                             style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
                         )
                         Text(
                             text = "${warehouseMap?.name ?: "Warehouse"} • ${draftLayout.gridWidth}×${draftLayout.gridHeight}",
@@ -253,25 +297,33 @@ fun MapEditorScreen(
                 }
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(
                         onClick = { undo() },
                         enabled = undoStack.isNotEmpty(),
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(44.dp)
                             .testTag("editor_undo_button"),
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo")
                     }
                     IconButton(
+                        onClick = { showMapDataDialog = true },
+                        modifier = Modifier
+                            .size(44.dp)
+                            .testTag("editor_map_data_button"),
+                    ) {
+                        Icon(Icons.Rounded.Category, contentDescription = "Customize zones, aisles & departments")
+                    }
+                    IconButton(
                         onClick = { showGridConfigDialog = true },
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(44.dp)
                             .testTag("editor_grid_settings_button"),
                     ) {
-                        Icon(Icons.Rounded.GridOn, contentDescription = "Grid size & templates")
+                        Icon(Icons.Rounded.GridOn, contentDescription = "Grid size & background image")
                     }
                     Button(
                         onClick = {
@@ -280,10 +332,11 @@ fun MapEditorScreen(
                             }
                             onBack()
                         },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         modifier = Modifier.testTag("editor_save_button"),
                     ) {
                         Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text("Save")
                     }
                 }
@@ -297,7 +350,7 @@ fun MapEditorScreen(
                 .fillMaxWidth(),
         ) {
             val isTablet = maxWidth >= 600.dp
-            val inspectorWidth = if (maxWidth >= 900.dp) 380.dp else 320.dp
+            val inspectorWidth = if (maxWidth >= 900.dp) 390.dp else 330.dp
 
             if (isTablet) {
                 Row(modifier = Modifier.fillMaxSize()) {
@@ -314,13 +367,13 @@ fun MapEditorScreen(
                             selectedZoneId = selectedZoneId,
                             selectedAisleIndex = selectedAisleIndex,
                             selectedItemUpc = selectedPinItemUpc,
-                            drawZoneKind = drawZoneKind,
+                            drawZoneKind = activeCustomPreset?.baseKind ?: drawZoneKind,
                             zoomScale = zoomScale,
                             panOffset = panOffset,
                             onTransform = { zoomDelta, panDelta, canvasSize ->
-                                val newScale = (zoomScale * zoomDelta).coerceIn(1f, 3.6f)
-                                val maxOffX = ((newScale - 1f) * canvasSize.width) / 2f + 80f
-                                val maxOffY = ((newScale - 1f) * canvasSize.height) / 2f + 80f
+                                val newScale = (zoomScale * zoomDelta).coerceIn(1f, 6.0f)
+                                val maxOffX = ((newScale - 1f) * canvasSize.width) / 2f + 120f
+                                val maxOffY = ((newScale - 1f) * canvasSize.height) / 2f + 120f
                                 zoomScale = newScale
                                 panOffset = if (newScale <= 1.02f) {
                                     Offset.Zero
@@ -343,7 +396,7 @@ fun MapEditorScreen(
                         )
 
                         EditorZoomControls(
-                            onZoomIn = { zoomScale = (zoomScale * 1.25f).coerceAtMost(3.6f) },
+                            onZoomIn = { zoomScale = (zoomScale * 1.25f).coerceAtMost(6.0f) },
                             onReset = {
                                 zoomScale = 1f
                                 panOffset = Offset.Zero
@@ -362,6 +415,7 @@ fun MapEditorScreen(
                         modifier = Modifier
                             .width(inspectorWidth)
                             .fillMaxHeight()
+                            .navigationBarsPadding()
                             .testTag("editor_tablet_inspector"),
                     ) {
                         Column(
@@ -369,23 +423,37 @@ fun MapEditorScreen(
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState())
                                 .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             EditorToolSelector(
                                 activeTool = activeTool,
                                 onSelectTool = { activeTool = it },
+                            )
+                            QuickEditorActionsRow(
+                                onOpenMapData = { showMapDataDialog = true },
+                                onOpenGridAndImage = { showGridConfigDialog = true },
                             )
                             HorizontalDivider()
                             EditorToolInspectorContent(
                                 activeTool = activeTool,
                                 layout = draftLayout,
                                 drawZoneKind = drawZoneKind,
+                                drawOrientation = drawOrientation,
+                                activeCustomPreset = activeCustomPreset,
                                 selectedZone = selectedZone,
                                 selectedAisle = selectedAisle,
                                 selectedAisleIndex = selectedAisleIndex,
                                 catalogItems = catalogItems,
                                 selectedItem = selectedItem,
-                                onSelectDrawZoneKind = { drawZoneKind = it },
+                                onSelectDrawZoneKind = { kind ->
+                                    drawZoneKind = kind
+                                    activeCustomPreset = null
+                                },
+                                onSelectDrawOrientation = { drawOrientation = it },
+                                onSelectCustomPreset = { preset ->
+                                    activeCustomPreset = preset
+                                    drawZoneKind = preset.baseKind
+                                },
                                 onUpdateZone = { updatedZone ->
                                     pushLayoutChange(
                                         draftLayout.copy(
@@ -394,6 +462,19 @@ fun MapEditorScreen(
                                             },
                                         ),
                                     )
+                                },
+                                onDuplicateZone = { source ->
+                                    val dx = if (source.xEnd + 2 < draftLayout.gridWidth - 1) 1 else 0
+                                    val dy = if (dx == 0 && source.yEnd + 2 < draftLayout.gridHeight - 1) 1 else 0
+                                    val copyZone = source.copy(
+                                        id = "z_${UUID.randomUUID().toString().take(8)}",
+                                        xStart = (source.xStart + dx).coerceIn(1, draftLayout.gridWidth - 2),
+                                        xEnd = (source.xEnd + dx).coerceIn(1, draftLayout.gridWidth - 2),
+                                        yStart = (source.yStart + dy).coerceIn(1, draftLayout.gridHeight - 2),
+                                        yEnd = (source.yEnd + dy).coerceIn(1, draftLayout.gridHeight - 2),
+                                    )
+                                    pushLayoutChange(draftLayout.copy(zones = draftLayout.zones + copyZone))
+                                    selectedZoneId = copyZone.id
                                 },
                                 onDeleteZone = { zoneId ->
                                     pushLayoutChange(
@@ -424,7 +505,7 @@ fun MapEditorScreen(
                     }
                 }
             } else {
-                // Compact Phone Layout: Tool Bar + Canvas + Collapsible Bottom Inspector
+                // Compact Phone Layout: Tool Bar + Canvas + Scrollable/Collapsible Bottom Inspector
                 Column(modifier = Modifier.fillMaxSize()) {
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -440,7 +521,10 @@ fun MapEditorScreen(
                             EditorTool.entries.forEach { tool ->
                                 FilterChip(
                                     selected = activeTool == tool,
-                                    onClick = { activeTool = tool },
+                                    onClick = {
+                                        activeTool = tool
+                                        compactInspectorExpanded = true
+                                    },
                                     label = { Text(tool.label) },
                                     leadingIcon = {
                                         Icon(
@@ -468,13 +552,13 @@ fun MapEditorScreen(
                             selectedZoneId = selectedZoneId,
                             selectedAisleIndex = selectedAisleIndex,
                             selectedItemUpc = selectedPinItemUpc,
-                            drawZoneKind = drawZoneKind,
+                            drawZoneKind = activeCustomPreset?.baseKind ?: drawZoneKind,
                             zoomScale = zoomScale,
                             panOffset = panOffset,
                             onTransform = { zoomDelta, panDelta, canvasSize ->
-                                val newScale = (zoomScale * zoomDelta).coerceIn(1f, 3.6f)
-                                val maxOffX = ((newScale - 1f) * canvasSize.width) / 2f + 80f
-                                val maxOffY = ((newScale - 1f) * canvasSize.height) / 2f + 80f
+                                val newScale = (zoomScale * zoomDelta).coerceIn(1f, 6.0f)
+                                val maxOffX = ((newScale - 1f) * canvasSize.width) / 2f + 120f
+                                val maxOffY = ((newScale - 1f) * canvasSize.height) / 2f + 120f
                                 zoomScale = newScale
                                 panOffset = if (newScale <= 1.02f) {
                                     Offset.Zero
@@ -489,6 +573,7 @@ fun MapEditorScreen(
                             onTapAisleIndex = { idx ->
                                 selectedAisleIndex = idx
                                 selectedZoneId = null
+                                compactInspectorExpanded = true
                             },
                             onDragDrawZone = ::handleDragDrawZone,
                             modifier = Modifier
@@ -497,7 +582,7 @@ fun MapEditorScreen(
                         )
 
                         EditorZoomControls(
-                            onZoomIn = { zoomScale = (zoomScale * 1.25f).coerceAtMost(3.6f) },
+                            onZoomIn = { zoomScale = (zoomScale * 1.25f).coerceAtMost(6.0f) },
                             onReset = {
                                 zoomScale = 1f
                                 panOffset = Offset.Zero
@@ -512,58 +597,123 @@ fun MapEditorScreen(
                         color = MaterialTheme.colorScheme.surface,
                         tonalElevation = 4.dp,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding(),
                     ) {
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            EditorToolInspectorContent(
-                                activeTool = activeTool,
-                                layout = draftLayout,
-                                drawZoneKind = drawZoneKind,
-                                selectedZone = selectedZone,
-                                selectedAisle = selectedAisle,
-                                selectedAisleIndex = selectedAisleIndex,
-                                catalogItems = catalogItems,
-                                selectedItem = selectedItem,
-                                onSelectDrawZoneKind = { drawZoneKind = it },
-                                onUpdateZone = { updatedZone ->
-                                    pushLayoutChange(
-                                        draftLayout.copy(
-                                            zones = draftLayout.zones.map {
-                                                if (it.id == updatedZone.id) updatedZone else it
-                                            },
-                                        ),
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { compactInspectorExpanded = !compactInspectorExpanded }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val summaryText = when {
+                                    selectedZone != null -> "Selected: ${selectedZone.label} (${selectedZone.widthCells}×${selectedZone.heightCells})"
+                                    selectedAisle != null -> "Selected Aisle: ${selectedAisle.code}"
+                                    else -> "${activeTool.label} • ${draftLayout.zones.size} zones"
+                                }
+                                Text(
+                                    text = summaryText,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Icon(
+                                    imageVector = if (compactInspectorExpanded) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
+                                    contentDescription = if (compactInspectorExpanded) "Collapse inspector" else "Expand inspector",
+                                )
+                            }
+
+                            AnimatedVisibility(visible = compactInspectorExpanded) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 270.dp)
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(horizontal = 12.dp)
+                                        .padding(bottom = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    QuickEditorActionsRow(
+                                        onOpenMapData = { showMapDataDialog = true },
+                                        onOpenGridAndImage = { showGridConfigDialog = true },
                                     )
-                                },
-                                onDeleteZone = { zoneId ->
-                                    pushLayoutChange(
-                                        draftLayout.copy(zones = draftLayout.zones.filterNot { it.id == zoneId }),
+                                    EditorToolInspectorContent(
+                                        activeTool = activeTool,
+                                        layout = draftLayout,
+                                        drawZoneKind = drawZoneKind,
+                                        drawOrientation = drawOrientation,
+                                        activeCustomPreset = activeCustomPreset,
+                                        selectedZone = selectedZone,
+                                        selectedAisle = selectedAisle,
+                                        selectedAisleIndex = selectedAisleIndex,
+                                        catalogItems = catalogItems,
+                                        selectedItem = selectedItem,
+                                        onSelectDrawZoneKind = { kind ->
+                                            drawZoneKind = kind
+                                            activeCustomPreset = null
+                                        },
+                                        onSelectDrawOrientation = { drawOrientation = it },
+                                        onSelectCustomPreset = { preset ->
+                                            activeCustomPreset = preset
+                                            drawZoneKind = preset.baseKind
+                                        },
+                                        onUpdateZone = { updatedZone ->
+                                            pushLayoutChange(
+                                                draftLayout.copy(
+                                                    zones = draftLayout.zones.map {
+                                                        if (it.id == updatedZone.id) updatedZone else it
+                                                    },
+                                                ),
+                                            )
+                                        },
+                                        onDuplicateZone = { source ->
+                                            val dx = if (source.xEnd + 2 < draftLayout.gridWidth - 1) 1 else 0
+                                            val dy = if (dx == 0 && source.yEnd + 2 < draftLayout.gridHeight - 1) 1 else 0
+                                            val copyZone = source.copy(
+                                                id = "z_${UUID.randomUUID().toString().take(8)}",
+                                                xStart = (source.xStart + dx).coerceIn(1, draftLayout.gridWidth - 2),
+                                                xEnd = (source.xEnd + dx).coerceIn(1, draftLayout.gridWidth - 2),
+                                                yStart = (source.yStart + dy).coerceIn(1, draftLayout.gridHeight - 2),
+                                                yEnd = (source.yEnd + dy).coerceIn(1, draftLayout.gridHeight - 2),
+                                            )
+                                            pushLayoutChange(draftLayout.copy(zones = draftLayout.zones + copyZone))
+                                            selectedZoneId = copyZone.id
+                                        },
+                                        onDeleteZone = { zoneId ->
+                                            pushLayoutChange(
+                                                draftLayout.copy(zones = draftLayout.zones.filterNot { it.id == zoneId }),
+                                            )
+                                            selectedZoneId = null
+                                        },
+                                        onUpdateAisle = { index, updatedAnchor ->
+                                            pushLayoutChange(
+                                                draftLayout.copy(
+                                                    aisleAnchors = draftLayout.aisleAnchors.mapIndexed { idx, a ->
+                                                        if (idx == index) updatedAnchor else a
+                                                    },
+                                                ),
+                                            )
+                                        },
+                                        onDeleteAisle = { index ->
+                                            pushLayoutChange(
+                                                draftLayout.copy(
+                                                    aisleAnchors = draftLayout.aisleAnchors.filterIndexed { idx, _ -> idx != index },
+                                                ),
+                                            )
+                                            selectedAisleIndex = null
+                                        },
+                                        onSelectPinItem = { selectedPinItemUpc = it },
                                     )
-                                    selectedZoneId = null
-                                },
-                                onUpdateAisle = { index, updatedAnchor ->
-                                    pushLayoutChange(
-                                        draftLayout.copy(
-                                            aisleAnchors = draftLayout.aisleAnchors.mapIndexed { idx, a ->
-                                                if (idx == index) updatedAnchor else a
-                                            },
-                                        ),
-                                    )
-                                },
-                                onDeleteAisle = { index ->
-                                    pushLayoutChange(
-                                        draftLayout.copy(
-                                            aisleAnchors = draftLayout.aisleAnchors.filterIndexed { idx, _ -> idx != index },
-                                        ),
-                                    )
-                                    selectedAisleIndex = null
-                                },
-                                onSelectPinItem = { selectedPinItemUpc = it },
-                            )
+                                }
+                            }
                         }
                     }
                 }
@@ -572,21 +722,128 @@ fun MapEditorScreen(
     }
 
     if (showGridConfigDialog) {
-        GridAndTemplateDialog(
-            currentWidth = draftLayout.gridWidth,
-            currentHeight = draftLayout.gridHeight,
+        GridResizeAndBackgroundDialog(
+            layout = draftLayout,
+            isAnalyzingImage = isAnalyzingImage,
+            lastDetectionSummary = lastDetectionSummary,
             onDismiss = { showGridConfigDialog = false },
-            onApplyGridSize = { w, h ->
-                pushLayoutChange(WarehouseFloorplan.resizeLayout(draftLayout, w, h))
-                showGridConfigDialog = false
+            onApplyGridSize = { w, h, scaleZones ->
+                val updated = if (scaleZones) {
+                    WarehouseFloorplan.scaleLayout(draftLayout, w, h)
+                } else {
+                    WarehouseFloorplan.resizeLayout(draftLayout, w, h)
+                }
+                pushLayoutChange(updated)
             },
-            onApplyTemplate = { template ->
-                pushLayoutChange(WarehouseFloorplan.createLayoutFromTemplate(template))
+            onClearFloorZones = {
+                pushLayoutChange(
+                    WarehouseFloorplan.createEmptyLayout(
+                        width = draftLayout.gridWidth,
+                        height = draftLayout.gridHeight,
+                        preserveMetadataFrom = draftLayout,
+                    ),
+                )
                 selectedZoneId = null
                 selectedAisleIndex = null
-                showGridConfigDialog = false
+            },
+            onPickBackgroundImage = { uri ->
+                val mapId = warehouseMap?.id ?: return@GridResizeAndBackgroundDialog
+                onImportBackgroundImage(mapId, uri) { savedPath ->
+                    if (savedPath != null) {
+                        lastDetectionSummary = null
+                        pushLayoutChange(draftLayout.copy(backgroundImagePath = savedPath))
+                    }
+                }
+            },
+            onUpdateBackgroundOpacity = { opacity ->
+                draftLayout = draftLayout.copy(backgroundOpacity = opacity)
+            },
+            onRemoveBackgroundImage = {
+                lastDetectionSummary = null
+                pushLayoutChange(draftLayout.copy(backgroundImagePath = null))
+            },
+            onAutoDetectFromBackground = { path, sensitivity, replaceExisting ->
+                isAnalyzingImage = true
+                onAnalyzeBackgroundImage(path, draftLayout.gridWidth, draftLayout.gridHeight, sensitivity) { result ->
+                    isAnalyzingImage = false
+                    if (result != null) {
+                        val mergedZones = if (replaceExisting) {
+                            result.zones
+                        } else {
+                            draftLayout.zones + result.zones
+                        }
+                        val mergedAnchors = if (replaceExisting) {
+                            result.aisleAnchors
+                        } else {
+                            draftLayout.aisleAnchors + result.aisleAnchors
+                        }
+                        val detectedTags = (draftLayout.standardAisleTags + result.aisleAnchors.map { it.title }).distinct()
+                        pushLayoutChange(
+                            draftLayout.copy(
+                                zones = mergedZones,
+                                aisleAnchors = mergedAnchors,
+                                standardAisleTags = detectedTags,
+                            ),
+                        )
+                        selectedZoneId = null
+                        selectedAisleIndex = null
+                        lastDetectionSummary = "Detected ${result.wallCount} walls, ${result.rackCount} racks (${result.horizontalRackCount} horiz, ${result.verticalRackCount} vert)"
+                    } else {
+                        lastDetectionSummary = "Could not detect walls or racks from image. Adjust sensitivity or draw manually."
+                    }
+                }
             },
         )
+    }
+
+    if (showMapDataDialog) {
+        CustomMapDataDialog(
+            layout = draftLayout,
+            onDismiss = { showMapDataDialog = false },
+            onUpdateLayoutMetadata = { customZoneTypes: List<FloorZoneTypeDefinition>, aisleTags: List<String>, departments: List<FloorDepartmentDefinition> ->
+                pushLayoutChange(
+                    draftLayout.copy(
+                        customZoneTypes = customZoneTypes,
+                        standardAisleTags = aisleTags,
+                        departments = departments,
+                    ),
+                )
+            },
+        )
+    }
+}
+
+@Composable
+private fun QuickEditorActionsRow(
+    onOpenMapData: () -> Unit,
+    onOpenGridAndImage: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OutlinedButton(
+            onClick = onOpenGridAndImage,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier
+                .weight(1f)
+                .testTag("quick_grid_image_button"),
+        ) {
+            Icon(Icons.Rounded.GridOn, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Size & Image", maxLines = 1)
+        }
+        OutlinedButton(
+            onClick = onOpenMapData,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier
+                .weight(1f)
+                .testTag("quick_map_data_button"),
+        ) {
+            Icon(Icons.Rounded.Category, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Map Data", maxLines = 1)
+        }
     }
 }
 
@@ -655,19 +912,24 @@ private fun EditorToolSelector(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun EditorToolInspectorContent(
     activeTool: EditorTool,
     layout: WarehouseFloorLayout,
     drawZoneKind: ZoneKind,
+    drawOrientation: ElementOrientation,
+    activeCustomPreset: FloorZoneTypeDefinition?,
     selectedZone: WarehouseZoneBlock?,
     selectedAisle: AisleLabelAnchor?,
     selectedAisleIndex: Int?,
     catalogItems: List<WarehouseItemEntity>,
     selectedItem: WarehouseItemEntity?,
     onSelectDrawZoneKind: (ZoneKind) -> Unit,
+    onSelectDrawOrientation: (ElementOrientation) -> Unit,
+    onSelectCustomPreset: (FloorZoneTypeDefinition) -> Unit,
     onUpdateZone: (WarehouseZoneBlock) -> Unit,
+    onDuplicateZone: (WarehouseZoneBlock) -> Unit,
     onDeleteZone: (String) -> Unit,
     onUpdateAisle: (Int, AisleLabelAnchor) -> Unit,
     onDeleteAisle: (Int) -> Unit,
@@ -676,28 +938,75 @@ private fun EditorToolInspectorContent(
     when (activeTool) {
         EditorTool.ADD_ZONE -> {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (layout.customZoneTypes.isNotEmpty()) {
+                    Text(
+                        text = "CUSTOM FLOORPLAN ZONE PRESETS",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        layout.customZoneTypes.forEach { preset ->
+                            FilterChip(
+                                selected = activeCustomPreset?.id == preset.id,
+                                onClick = { onSelectCustomPreset(preset) },
+                                label = { Text(preset.name) },
+                            )
+                        }
+                    }
+                }
+
                 Text(
-                    text = "DRAW ZONE TYPE (TAP OR DRAG ON GRID)",
+                    text = "STRUCTURAL ELEMENTS (TAP OR DRAG ON GRID)",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     ZoneKind.entries.forEach { kind ->
                         FilterChip(
-                            selected = drawZoneKind == kind,
+                            selected = activeCustomPreset == null && drawZoneKind == kind,
                             onClick = { onSelectDrawZoneKind(kind) },
                             label = { Text(kind.displayName) },
                             modifier = Modifier.testTag("zone_palette_${kind.name}"),
                         )
                     }
                 }
+
                 Text(
-                    text = "Drag a rectangle on the floor grid to place a ${drawZoneKind.displayName}, or switch to Select / Edit to nudge & rename blocks.",
+                    text = "PLACEMENT ORIENTATION",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    ElementOrientation.entries.forEach { orient ->
+                        FilterChip(
+                            selected = drawOrientation == orient,
+                            onClick = { onSelectDrawOrientation(orient) },
+                            label = {
+                                Text(
+                                    when (orient) {
+                                        ElementOrientation.AUTO -> "Auto"
+                                        ElementOrientation.HORIZONTAL -> "Horizontal (L/R)"
+                                        ElementOrientation.VERTICAL -> "Vertical (T/B)"
+                                    },
+                                )
+                            },
+                            modifier = Modifier.testTag("draw_orient_${orient.name}"),
+                        )
+                    }
+                }
+                Text(
+                    text = "Tap to stamp or drag a box on the floor grid. Use Horizontal for left/right racks & walls.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -745,7 +1054,7 @@ private fun EditorToolInspectorContent(
                             expanded = itemMenuExpanded,
                             onDismissRequest = { itemMenuExpanded = false },
                         ) {
-                            catalogItems.take(40).forEach { item ->
+                            catalogItems.take(50).forEach { item ->
                                 DropdownMenuItem(
                                     text = { Text("${item.aisle} • ${item.name}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     onClick = {
@@ -775,6 +1084,7 @@ private fun EditorToolInspectorContent(
                         gridWidth = layout.gridWidth,
                         gridHeight = layout.gridHeight,
                         onUpdate = onUpdateZone,
+                        onDuplicate = { onDuplicateZone(selectedZone) },
                         onDelete = { onDeleteZone(selectedZone.id) },
                     )
                 }
@@ -791,7 +1101,7 @@ private fun EditorToolInspectorContent(
 
                 else -> {
                     Text(
-                        text = "Tap any rack, cooler, checkout zone, or aisle code on the floorplan to move, resize, rename, or delete it.",
+                        text = "Tap any rack, wall, cooler, checkout zone, or aisle code on the floorplan to move, resize, rotate, color, or rename it.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -801,18 +1111,21 @@ private fun EditorToolInspectorContent(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ZoneInspectorCard(
     zone: WarehouseZoneBlock,
     gridWidth: Int,
     gridHeight: Int,
     onUpdate: (WarehouseZoneBlock) -> Unit,
+    onDuplicate: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val widthCells = zone.xEnd - zone.xStart + 1
-    val heightCells = zone.yEnd - zone.yStart + 1
+    val widthCells = zone.widthCells
+    val heightCells = zone.heightCells
     var labelDraft by remember(zone.id, zone.label) { mutableStateOf(zone.label) }
     var subLabelDraft by remember(zone.id, zone.subLabel) { mutableStateOf(zone.subLabel) }
+    var kindMenuExpanded by remember(zone.id) { mutableStateOf(false) }
 
     Card(
         shape = RoundedCornerShape(14.dp),
@@ -820,29 +1133,79 @@ private fun ZoneInspectorCard(
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val orientBadge = if (zone.effectiveOrientation() == ElementOrientation.HORIZONTAL) "HORIZ" else "VERT"
                 Text(
-                    text = "${zone.kind.displayName} (${widthCells}×${heightCells})",
+                    text = "${zone.customTypeName ?: zone.kind.displayName} (${widthCells}×${heightCells} • $orientBadge)",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
-                IconButton(
-                    onClick = onDelete,
+                Row {
+                    IconButton(
+                        onClick = onDuplicate,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("editor_duplicate_zone_button"),
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate zone")
+                    }
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("editor_delete_zone_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete zone",
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            }
+
+            // Element Type Selector
+            ExposedDropdownMenuBox(
+                expanded = kindMenuExpanded,
+                onExpandedChange = { kindMenuExpanded = !kindMenuExpanded },
+            ) {
+                OutlinedTextField(
+                    value = zone.kind.displayName,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Element Type") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = kindMenuExpanded) },
                     modifier = Modifier
-                        .size(44.dp)
-                        .testTag("editor_delete_zone_button"),
+                        .fillMaxWidth()
+                        .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                )
+                ExposedDropdownMenu(
+                    expanded = kindMenuExpanded,
+                    onDismissRequest = { kindMenuExpanded = false },
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "Delete zone",
-                        tint = MaterialTheme.colorScheme.error,
-                    )
+                    ZoneKind.entries.forEach { k ->
+                        DropdownMenuItem(
+                            text = { Text(k.displayName) },
+                            onClick = {
+                                onUpdate(
+                                    zone.copy(
+                                        kind = k,
+                                        showEndcaps = if (k == ZoneKind.RACK) true else false,
+                                    ),
+                                )
+                                kindMenuExpanded = false
+                            },
+                        )
+                    }
                 }
             }
 
@@ -853,7 +1216,7 @@ private fun ZoneInspectorCard(
                         labelDraft = it
                         onUpdate(zone.copy(label = it))
                     },
-                    label = { Text("Zone Label") },
+                    label = { Text("Label") },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
@@ -863,24 +1226,31 @@ private fun ZoneInspectorCard(
                         subLabelDraft = it
                         onUpdate(zone.copy(subLabel = it))
                     },
-                    label = { Text("Bay / Info") },
+                    label = { Text("Sub-Info / Aisle") },
                     singleLine = true,
                     modifier = Modifier.weight(1f),
                 )
             }
 
-            // Nudge Position & Resize Controls
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Position Nudge Row (separated so nothing clips)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "MOVE POSITION (X:${zone.xStart}, Y:${zone.yStart})",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     FilledTonalIconButton(
                         onClick = {
                             if (zone.xStart > 1) onUpdate(zone.copy(xStart = zone.xStart - 1, xEnd = zone.xEnd - 1))
                         },
-                        modifier = Modifier.size(40.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 42.dp)
+                            .testTag("zone_move_left"),
                     ) {
                         Icon(Icons.Rounded.ArrowLeft, contentDescription = "Move left")
                     }
@@ -888,7 +1258,10 @@ private fun ZoneInspectorCard(
                         onClick = {
                             if (zone.yStart > 1) onUpdate(zone.copy(yStart = zone.yStart - 1, yEnd = zone.yEnd - 1))
                         },
-                        modifier = Modifier.size(40.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 42.dp)
+                            .testTag("zone_move_up"),
                     ) {
                         Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up")
                     }
@@ -896,7 +1269,10 @@ private fun ZoneInspectorCard(
                         onClick = {
                             if (zone.yEnd < gridHeight - 2) onUpdate(zone.copy(yStart = zone.yStart + 1, yEnd = zone.yEnd + 1))
                         },
-                        modifier = Modifier.size(40.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 42.dp)
+                            .testTag("zone_move_down"),
                     ) {
                         Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down")
                     }
@@ -904,35 +1280,174 @@ private fun ZoneInspectorCard(
                         onClick = {
                             if (zone.xEnd < gridWidth - 2) onUpdate(zone.copy(xStart = zone.xStart + 1, xEnd = zone.xEnd + 1))
                         },
-                        modifier = Modifier.size(40.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 42.dp)
+                            .testTag("zone_move_right"),
                     ) {
                         Icon(Icons.Rounded.ArrowRight, contentDescription = "Move right")
                     }
                 }
+            }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Size & Rotate 90° FlowRow (guaranteed never to clip off screen)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "DIMENSIONS & ROTATION",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     OutlinedButton(
                         onClick = { if (zone.xEnd > zone.xStart) onUpdate(zone.copy(xEnd = zone.xEnd - 1)) },
-                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier.testTag("zone_w_minus"),
                     ) { Text("W-") }
                     OutlinedButton(
                         onClick = { if (zone.xEnd < gridWidth - 2) onUpdate(zone.copy(xEnd = zone.xEnd + 1)) },
-                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier.testTag("zone_w_plus"),
                     ) { Text("W+") }
                     OutlinedButton(
                         onClick = { if (zone.yEnd > zone.yStart) onUpdate(zone.copy(yEnd = zone.yEnd - 1)) },
-                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier.testTag("zone_h_minus"),
                     ) { Text("H-") }
                     OutlinedButton(
                         onClick = { if (zone.yEnd < gridHeight - 2) onUpdate(zone.copy(yEnd = zone.yEnd + 1)) },
-                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier.testTag("zone_h_plus"),
                     ) { Text("H+") }
+                    FilledTonalButton(
+                        onClick = {
+                            val newW = heightCells
+                            val newH = widthCells
+                            val nextXe = (zone.xStart + newW - 1).coerceAtMost(gridWidth - 2)
+                            val nextYe = (zone.yStart + newH - 1).coerceAtMost(gridHeight - 2)
+                            val nextOrient = if (zone.effectiveOrientation() == ElementOrientation.HORIZONTAL) {
+                                ElementOrientation.VERTICAL
+                            } else {
+                                ElementOrientation.HORIZONTAL
+                            }
+                            onUpdate(
+                                zone.copy(
+                                    xEnd = nextXe,
+                                    yEnd = nextYe,
+                                    orientation = nextOrient,
+                                ),
+                            )
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier.testTag("zone_rotate_90"),
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.RotateRight, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Rotate 90°")
+                    }
+                }
+            }
+
+            // Orientation & Endcaps / Walkable Attributes
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "ORIENTATION & ENDCAP SIDE",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    ElementOrientation.entries.forEach { orient ->
+                        FilterChip(
+                            selected = zone.orientation == orient,
+                            onClick = { onUpdate(zone.copy(orientation = orient)) },
+                            label = {
+                                Text(
+                                    when (orient) {
+                                        ElementOrientation.AUTO -> "Auto"
+                                        ElementOrientation.HORIZONTAL -> "Horiz (L/R Caps)"
+                                        ElementOrientation.VERTICAL -> "Vert (T/B Caps)"
+                                    },
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Blocks Walking Path", style = MaterialTheme.typography.bodySmall)
+                Switch(
+                    checked = zone.blocksPath,
+                    onCheckedChange = { onUpdate(zone.copy(blocksPath = it)) },
+                    modifier = Modifier.testTag("zone_blocks_path_switch"),
+                )
+            }
+
+            if (zone.kind == ZoneKind.RACK) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Show Rack Endcaps", style = MaterialTheme.typography.bodySmall)
+                    Switch(
+                        checked = zone.showEndcaps,
+                        onCheckedChange = { onUpdate(zone.copy(showEndcaps = it)) },
+                        modifier = Modifier.testTag("zone_show_endcaps_switch"),
+                    )
+                }
+            }
+
+            // Color Swatches
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "ELEMENT COLOR",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    FLOORPLAN_COLOR_SWATCHES.forEach { (_, hex) ->
+                        val isChosen = zone.customColorHex == hex
+                        Surface(
+                            shape = CircleShape,
+                            border = BorderStroke(
+                                width = if (isChosen) 2.5.dp else 1.dp,
+                                color = if (isChosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                            ),
+                            color = hex?.let { Color(android.graphics.Color.parseColor(it)) }
+                                ?: MaterialTheme.colorScheme.surfaceContainerHighest,
+                            modifier = Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .clickable { onUpdate(zone.copy(customColorHex = hex)) },
+                        ) {
+                            if (hex == null) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text("A", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AisleInspectorCard(
     aisle: AisleLabelAnchor,
@@ -983,12 +1498,12 @@ private fun AisleInspectorCard(
                         titleDraft = it
                         onUpdate(aisle.copy(title = it))
                     },
-                    label = { Text("Department") },
+                    label = { Text("Department / Hint") },
                     singleLine = true,
                     modifier = Modifier.weight(1.3f),
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilledTonalButton(
                     onClick = { onUpdate(aisle.copy(x = (aisle.x - 0.5f).coerceAtLeast(1f))) },
                 ) { Text("←") }
@@ -1006,83 +1521,24 @@ private fun AisleInspectorCard(
     }
 }
 
-@Composable
-private fun GridAndTemplateDialog(
-    currentWidth: Int,
-    currentHeight: Int,
-    onDismiss: () -> Unit,
-    onApplyGridSize: (Int, Int) -> Unit,
-    onApplyTemplate: (FloorplanTemplate) -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.widthIn(max = 520.dp),
-        title = { Text("Grid Size & Layout Templates") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = "RESIZE FLOOR GRID (CURRENT: ${currentWidth}×${currentHeight})",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf(20 to 24, 26 to 32, 32 to 38).forEach { (w, h) ->
-                        FilterChip(
-                            selected = currentWidth == w && currentHeight == h,
-                            onClick = { onApplyGridSize(w, h) },
-                            label = { Text("${w}×${h}") },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-                HorizontalDivider()
-                Text(
-                    text = "RESET TO LAYOUT TEMPLATE",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                FloorplanTemplate.entries.forEach { template ->
-                    OutlinedButton(
-                        onClick = { onApplyTemplate(template) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 2.dp),
-                        ) {
-                            Text(template.title, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                text = template.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close")
-            }
-        },
-    )
-}
-
-private fun defaultSizeForZone(kind: ZoneKind): Pair<Int, Int> = when (kind) {
-    ZoneKind.RACK -> 2 to 6
-    ZoneKind.COOLER -> 6 to 3
-    ZoneKind.FREEZER -> 6 to 3
-    ZoneKind.BAKERY_DELI -> 6 to 3
-    ZoneKind.CHECKOUT -> 8 to 2
-    ZoneKind.RETURNS_DESK -> 3 to 2
-    ZoneKind.FRONT_FENCE -> 5 to 2
-    ZoneKind.ACTION_ALLEY_PAD -> 1 to 1
-    ZoneKind.WALL_BAY -> 2 to 5
+private fun defaultSizeForZone(kind: ZoneKind, orientation: ElementOrientation): Pair<Int, Int> {
+    val base = when (kind) {
+        ZoneKind.RACK -> 2 to 6
+        ZoneKind.WALL -> 6 to 1
+        ZoneKind.COOLER -> 6 to 3
+        ZoneKind.FREEZER -> 6 to 3
+        ZoneKind.BAKERY_DELI -> 6 to 3
+        ZoneKind.CHECKOUT -> 8 to 2
+        ZoneKind.RETURNS_DESK -> 3 to 2
+        ZoneKind.FRONT_FENCE -> 5 to 2
+        ZoneKind.ACTION_ALLEY_PAD -> 1 to 1
+        ZoneKind.WALL_BAY -> 2 to 5
+    }
+    return when (orientation) {
+        ElementOrientation.HORIZONTAL -> max(base.first, base.second) to min(base.first, base.second)
+        ElementOrientation.VERTICAL -> min(base.first, base.second) to max(base.first, base.second)
+        ElementOrientation.AUTO -> base
+    }
 }
 
 private fun toolIcon(tool: EditorTool) = when (tool) {

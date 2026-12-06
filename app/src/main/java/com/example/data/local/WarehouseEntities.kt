@@ -5,7 +5,6 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
-import com.example.data.model.Department
 import com.example.data.model.PositionType
 
 const val DEFAULT_WAREHOUSE_MAP_ID = 1L
@@ -52,7 +51,8 @@ data class WarehouseItemEntity(
     val name: String,
     val brand: String,
     val unitSize: String,
-    val department: Department,
+    val department: String,
+    val departmentCode: String = "",
     val aisle: String,
     val shelfNumber: String,
     val bayCode: String,

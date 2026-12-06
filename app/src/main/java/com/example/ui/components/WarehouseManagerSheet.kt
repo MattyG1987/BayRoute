@@ -4,6 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddBusiness
@@ -58,11 +61,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.CatalogSeedOption
 import com.example.data.local.WarehouseMapEntity
-import com.example.routing.FloorplanTemplate
+import com.example.routing.FloorplanSizePreset
+import com.example.routing.WarehouseFloorplan
 import com.example.ui.theme.MonoCodeStyle
 import com.example.ui.theme.ReturnEmerald
 import com.example.ui.theme.ReturnEmeraldBgLight
@@ -73,13 +78,15 @@ fun WarehouseManagerSheet(
     maps: List<WarehouseMapEntity>,
     activeMapId: Long,
     itemCounts: Map<Long, Int>,
+    isDebugSeedAvailable: Boolean,
     onDismiss: () -> Unit,
     onSelectMap: (Long) -> Unit,
     onEditMapLayout: (Long) -> Unit,
     onCreateMap: (
         name: String,
         storeCode: String,
-        template: FloorplanTemplate,
+        gridWidth: Int,
+        gridHeight: Int,
         catalogSeedOption: CatalogSeedOption,
         openEditorAfter: Boolean,
     ) -> Unit,
@@ -126,7 +133,7 @@ fun WarehouseManagerSheet(
                             style = MaterialTheme.typography.titleLarge,
                         )
                         Text(
-                            text = "Each warehouse keeps its own floor layout, catalog & cart queue",
+                            text = "Each warehouse keeps its own floor layout, custom map data, catalog & cart queue",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -313,9 +320,10 @@ fun WarehouseManagerSheet(
 
     if (showCreateDialog) {
         CreateWarehouseDialog(
+            isDebugSeedAvailable = isDebugSeedAvailable,
             onDismiss = { showCreateDialog = false },
-            onCreate = { name, storeCode, template, catalogSeedOption, openEditorAfter ->
-                onCreateMap(name, storeCode, template, catalogSeedOption, openEditorAfter)
+            onCreate = { name, storeCode, gridW, gridH, catalogSeedOption, openEditorAfter ->
+                onCreateMap(name, storeCode, gridW, gridH, catalogSeedOption, openEditorAfter)
                 showCreateDialog = false
                 if (openEditorAfter) {
                     onDismiss()
@@ -369,22 +377,34 @@ fun WarehouseManagerSheet(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CreateWarehouseDialog(
+    isDebugSeedAvailable: Boolean,
     onDismiss: () -> Unit,
     onCreate: (
         name: String,
         storeCode: String,
-        template: FloorplanTemplate,
+        gridWidth: Int,
+        gridHeight: Int,
         catalogSeedOption: CatalogSeedOption,
         openEditorAfter: Boolean,
     ) -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
     var storeCode by remember { mutableStateOf("") }
-    var template by remember { mutableStateOf(FloorplanTemplate.COMPACT_EXPRESS) }
+    var gridWidthDraft by remember { mutableStateOf("26") }
+    var gridHeightDraft by remember { mutableStateOf("32") }
     var seedOption by remember { mutableStateOf(CatalogSeedOption.EMPTY) }
     var openEditorAfter by remember { mutableStateOf(true) }
+
+    val availableSeedOptions = remember(isDebugSeedAvailable) {
+        if (isDebugSeedAvailable) {
+            CatalogSeedOption.entries
+        } else {
+            CatalogSeedOption.entries.filter { it != CatalogSeedOption.SAMPLE_CLUB }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -412,7 +432,7 @@ private fun CreateWarehouseDialog(
                     value = storeCode,
                     onValueChange = { storeCode = it.uppercase() },
                     label = { Text("Store Code") },
-                    placeholder = { Text("e.g. CLUB-212") },
+                    placeholder = { Text("e.g. WH-212") },
                     singleLine = true,
                     textStyle = MonoCodeStyle,
                     modifier = Modifier
@@ -421,30 +441,47 @@ private fun CreateWarehouseDialog(
                 )
 
                 Text(
-                    text = "Floorplan Starting Template",
+                    text = "Floorplan Grid Dimensions (10–80)",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    FloorplanTemplate.entries.forEach { option ->
+                    FloorplanSizePreset.entries.forEach { preset ->
                         FilterChip(
-                            selected = template == option,
-                            onClick = { template = option },
-                            label = { Text(option.title) },
+                            selected = gridWidthDraft == preset.gridWidth.toString() &&
+                                gridHeightDraft == preset.gridHeight.toString(),
+                            onClick = {
+                                gridWidthDraft = preset.gridWidth.toString()
+                                gridHeightDraft = preset.gridHeight.toString()
+                            },
+                            label = { Text(preset.title) },
                         )
                     }
                 }
-                Text(
-                    text = template.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = gridWidthDraft,
+                        onValueChange = { raw -> gridWidthDraft = raw.filter { it.isDigit() }.take(2) },
+                        label = { Text("Width") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = gridHeightDraft,
+                        onValueChange = { raw -> gridHeightDraft = raw.filter { it.isDigit() }.take(2) },
+                        label = { Text("Height") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
 
                 Text(
-                    text = "Catalog & Shelf Inventory",
+                    text = "Catalog & Map Data Starting Point",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -452,7 +489,7 @@ private fun CreateWarehouseDialog(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    CatalogSeedOption.entries.forEach { option ->
+                    availableSeedOptions.forEach { option ->
                         FilterChip(
                             selected = seedOption == option,
                             onClick = { seedOption = option },
@@ -487,8 +524,12 @@ private fun CreateWarehouseDialog(
             Button(
                 onClick = {
                     val cleanName = name.trim().ifEmpty { "Warehouse #2" }
-                    val cleanCode = storeCode.trim().ifEmpty { "CLUB-NEW" }
-                    onCreate(cleanName, cleanCode, template, seedOption, openEditorAfter)
+                    val cleanCode = storeCode.trim().ifEmpty { "WH-NEW" }
+                    val w = (gridWidthDraft.toIntOrNull() ?: WarehouseFloorplan.GRID_WIDTH)
+                        .coerceIn(WarehouseFloorplan.MIN_GRID_SIZE, WarehouseFloorplan.MAX_GRID_SIZE)
+                    val h = (gridHeightDraft.toIntOrNull() ?: WarehouseFloorplan.GRID_HEIGHT)
+                        .coerceIn(WarehouseFloorplan.MIN_GRID_SIZE, WarehouseFloorplan.MAX_GRID_SIZE)
+                    onCreate(cleanName, cleanCode, w, h, seedOption, openEditorAfter)
                 },
                 enabled = name.isNotBlank(),
                 modifier = Modifier.testTag("confirm_create_map_button"),

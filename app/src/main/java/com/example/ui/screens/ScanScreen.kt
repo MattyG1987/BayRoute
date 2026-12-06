@@ -72,8 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.R
 import com.example.data.local.WarehouseItemEntity
-import com.example.data.local.WarehouseSeedCatalog
-import com.example.data.model.Department
+import com.example.data.model.FloorDepartmentDefinition
 import com.example.data.model.PositionType
 import com.example.routing.WarehouseFloorplan
 import com.example.scanner.BarcodeScannerPreview
@@ -104,7 +103,8 @@ fun ScanScreen(
         name: String,
         brand: String,
         unitSize: String,
-        department: Department,
+        department: String,
+        departmentCode: String,
         aisle: String,
         shelfNumber: String,
         bayCode: String,
@@ -116,7 +116,9 @@ fun ScanScreen(
         addToCartAfterSave: Boolean,
     ) -> Unit,
     modifier: Modifier = Modifier,
-    availableAisles: List<String> = WarehouseFloorplan.availableAisles,
+    availableAisles: List<String> = emptyList(),
+    availableDepartments: List<FloorDepartmentDefinition> = emptyList(),
+    sampleItems: List<WarehouseItemEntity> = emptyList(),
     gridWidth: Int = WarehouseFloorplan.GRID_WIDTH,
     gridHeight: Int = WarehouseFloorplan.GRID_HEIGHT,
     onSaveItemWithGridPin: ((
@@ -125,7 +127,8 @@ fun ScanScreen(
         name: String,
         brand: String,
         unitSize: String,
-        department: Department,
+        department: String,
+        departmentCode: String,
         aisle: String,
         shelfNumber: String,
         bayCode: String,
@@ -311,6 +314,7 @@ fun ScanScreen(
                             ScanResultState.Ready -> {
                                 TabletReadyScannerCard(
                                     continuousScanToCart = continuousScanToCart,
+                                    sampleItems = sampleItems,
                                     onOpenManualDialog = { showManualDialog = true },
                                     onSampleScan = onBarcodeScanned,
                                 )
@@ -396,6 +400,7 @@ fun ScanScreen(
 
     if (showManualDialog) {
         ManualUpcDialog(
+            sampleItems = sampleItems,
             onDismiss = { showManualDialog = false },
             onLookup = onBarcodeScanned,
         )
@@ -407,19 +412,20 @@ fun ScanScreen(
             prefilledUpc = unknownCode,
             addToCartOption = true,
             availableAisles = availableAisles,
+            availableDepartments = availableDepartments,
             gridWidth = gridWidth,
             gridHeight = gridHeight,
             onDismiss = { registerUnknownUpc = null },
-            onSave = { upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap, perishable, bulky, addAfter ->
+            onSave = { upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap, perishable, bulky, addAfter ->
                 onSaveItem(
-                    upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap,
+                    upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap,
                     perishable, bulky, true, addAfter,
                 )
             },
             onSaveWithGridPin = onSaveItemWithGridPin?.let { handler ->
-                { upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap, perishable, bulky, addAfter, gx, gy ->
+                { upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap, perishable, bulky, addAfter, gx, gy ->
                     handler(
-                        upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap,
+                        upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap,
                         perishable, bulky, true, addAfter, gx, gy,
                     )
                 }
@@ -431,19 +437,20 @@ fun ScanScreen(
         ItemEditorBottomSheet(
             existingItem = itemToEdit,
             availableAisles = availableAisles,
+            availableDepartments = availableDepartments,
             gridWidth = gridWidth,
             gridHeight = gridHeight,
             onDismiss = { editingMatchedItem = null },
-            onSave = { upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap, perishable, bulky, _ ->
+            onSave = { upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap, perishable, bulky, _ ->
                 onSaveItem(
-                    upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap,
+                    upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap,
                     perishable, bulky, itemToEdit.isCustom, false,
                 )
             },
             onSaveWithGridPin = onSaveItemWithGridPin?.let { handler ->
-                { upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap, perishable, bulky, _, gx, gy ->
+                { upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap, perishable, bulky, _, gx, gy ->
                     handler(
-                        upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap,
+                        upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap,
                         perishable, bulky, itemToEdit.isCustom, false, gx, gy,
                     )
                 }
@@ -763,17 +770,11 @@ private fun ScannerCameraPane(
 @Composable
 private fun TabletReadyScannerCard(
     continuousScanToCart: Boolean,
+    sampleItems: List<WarehouseItemEntity>,
     onOpenManualDialog: () -> Unit,
     onSampleScan: (String) -> Unit,
 ) {
-    val quickSamples = remember {
-        listOf(
-            WarehouseSeedCatalog.initialItems[10],
-            WarehouseSeedCatalog.initialItems[19],
-            WarehouseSeedCatalog.initialItems[26],
-            WarehouseSeedCatalog.initialItems[45],
-        )
-    }
+    val quickSamples = remember(sampleItems) { sampleItems.take(4) }
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -817,21 +818,23 @@ private fun TabletReadyScannerCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Enter Barcode / SKU Manually")
             }
-            Text(
-                text = "QUICK OFFLINE SAMPLE LOOKUPS",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            quickSamples.forEach { sample ->
-                OutlinedButton(
-                    onClick = { onSampleScan(sample.upc) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = "${sample.aisle} • ${sample.name}",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+            if (quickSamples.isNotEmpty()) {
+                Text(
+                    text = "QUICK OFFLINE CATALOG LOOKUPS",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                quickSamples.forEach { sample ->
+                    OutlinedButton(
+                        onClick = { onSampleScan(sample.upc) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "${sample.aisle} • ${sample.name}",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }

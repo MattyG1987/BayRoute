@@ -43,7 +43,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.local.WarehouseItemEntity
-import com.example.data.model.Department
+import com.example.data.model.FloorDepartmentDefinition
 import com.example.data.model.PositionType
 import com.example.routing.WarehouseFloorplan
 import com.example.ui.components.ItemEditorBottomSheet
@@ -65,7 +65,8 @@ fun ItemInfoScreen(
         name: String,
         brand: String,
         unitSize: String,
-        department: Department,
+        department: String,
+        departmentCode: String,
         aisle: String,
         shelfNumber: String,
         bayCode: String,
@@ -77,7 +78,8 @@ fun ItemInfoScreen(
         addToCartAfterSave: Boolean,
     ) -> Unit,
     modifier: Modifier = Modifier,
-    availableAisles: List<String> = WarehouseFloorplan.availableAisles,
+    availableAisles: List<String> = emptyList(),
+    availableDepartments: List<FloorDepartmentDefinition> = emptyList(),
     gridWidth: Int = WarehouseFloorplan.GRID_WIDTH,
     gridHeight: Int = WarehouseFloorplan.GRID_HEIGHT,
     onSaveItemWithGridPin: ((
@@ -86,7 +88,8 @@ fun ItemInfoScreen(
         name: String,
         brand: String,
         unitSize: String,
-        department: Department,
+        department: String,
+        departmentCode: String,
         aisle: String,
         shelfNumber: String,
         bayCode: String,
@@ -142,7 +145,7 @@ fun ItemInfoScreen(
                         )
                         if (item != null) {
                             Text(
-                                text = "SKU ${item.sku} • ${item.department.displayName}",
+                                text = "SKU ${item.sku} • ${item.department}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -256,19 +259,20 @@ fun ItemInfoScreen(
         ItemEditorBottomSheet(
             existingItem = item,
             availableAisles = availableAisles,
+            availableDepartments = availableDepartments,
             gridWidth = gridWidth,
             gridHeight = gridHeight,
             onDismiss = { showEditSheet = false },
-            onSave = { upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap, perishable, bulky, _ ->
+            onSave = { upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap, perishable, bulky, _ ->
                 onSaveItem(
-                    upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap,
+                    upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap,
                     perishable, bulky, item.isCustom, false,
                 )
             },
             onSaveWithGridPin = onSaveItemWithGridPin?.let { handler ->
-                { upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap, perishable, bulky, _, gx, gy ->
+                { upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap, perishable, bulky, _, gx, gy ->
                     handler(
-                        upc, sku, name, brand, unitSize, dept, aisle, shelf, bay, pos, endcap,
+                        upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap,
                         perishable, bulky, item.isCustom, false, gx, gy,
                     )
                 }

@@ -66,6 +66,7 @@ interface WarehouseDao {
             OR name LIKE '%' || :query || '%'
             OR brand LIKE '%' || :query || '%'
             OR aisle LIKE '%' || :query || '%'
+            OR department LIKE '%' || :query || '%'
             OR bayCode LIKE '%' || :query || '%'
             OR COALESCE(endcapLabel, '') LIKE '%' || :query || '%'
           )
@@ -124,6 +125,7 @@ interface WarehouseDao {
             i.brand AS item_brand,
             i.unitSize AS item_unitSize,
             i.department AS item_department,
+            i.departmentCode AS item_departmentCode,
             i.aisle AS item_aisle,
             i.shelfNumber AS item_shelfNumber,
             i.bayCode AS item_bayCode,
