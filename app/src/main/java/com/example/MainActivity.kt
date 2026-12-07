@@ -8,17 +8,23 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Map
@@ -51,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +92,8 @@ import com.example.ui.screens.ItemInfoScreen
 import com.example.ui.screens.MapEditorScreen
 import com.example.ui.screens.ScanScreen
 import com.example.ui.theme.BayRouteTheme
+import com.example.ui.theme.LocalAdaptiveLayout
+import com.example.ui.theme.rememberAdaptiveLayoutSpec
 import kotlinx.serialization.Serializable
 
 @Serializable object ScanRoute
@@ -148,6 +157,10 @@ private fun BayRouteApp(
     val cartRoutePlan by viewModel.cartRoutePlan.collectAsStateWithLifecycle()
     val singleItemRoute by viewModel.singleItemRoute.collectAsStateWithLifecycle()
     val selectedStopNumber by viewModel.selectedStopNumber.collectAsStateWithLifecycle()
+    val availableStartOptions by viewModel.availableStartOptions.collectAsStateWithLifecycle()
+    val activeStartOption by viewModel.activeStartOption.collectAsStateWithLifecycle()
+    val selectedFloorPoint by viewModel.selectedFloorPoint.collectAsStateWithLifecycle()
+    val selectedFloorZoneId by viewModel.selectedFloorZoneId.collectAsStateWithLifecycle()
 
     var showWarehouseManager by remember { mutableStateOf(false) }
 
@@ -233,109 +246,188 @@ private fun BayRouteApp(
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useNavRail = maxWidth >= 600.dp
+        val adaptive = rememberAdaptiveLayoutSpec(
+            availableWidth = maxWidth,
+            availableHeight = maxHeight,
+        )
+        val useNavRail = adaptive.useNavRail
 
-        Row(modifier = Modifier.fillMaxSize()) {
-            if (useNavRail) {
-                NavigationRail(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    header = {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.size(44.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Rounded.QrCodeScanner,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(12.dp))
-                    },
-                ) {
-                    destinations.forEach { item ->
-                        val selected = currentDestination?.hasRoute(item.route::class) == true
-                        NavigationRailItem(
-                            selected = selected,
-                            onClick = { navigateTopLevel(item.route) },
-                            icon = {
-                                NavItemIcon(
-                                    icon = if (selected) item.selectedIcon else item.unselectedIcon,
-                                    label = stringResource(item.labelRes),
-                                    badgeCount = if (item.route is CartRoute) pendingCartUnits else 0,
-                                )
-                            },
-                            label = { Text(stringResource(item.labelRes)) },
-                            modifier = Modifier.testTag(item.testTag),
-                        )
-                    }
-                }
-                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            }
-
-            Scaffold(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxSize(),
-                contentWindowInsets = if (useNavRail) {
-                    WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End)
-                } else {
-                    WindowInsets(0, 0, 0, 0)
-                },
-                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-                topBar = {
-                    if (!hideTopBar) {
-                        CenterAlignedTopAppBar(
-                            title = {
+        CompositionLocalProvider(LocalAdaptiveLayout provides adaptive) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                if (useNavRail) {
+                    NavigationRail(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        header = {
+                            if (!adaptive.isCompactHeight) {
+                                Spacer(modifier = Modifier.height(8.dp))
                                 Surface(
-                                    onClick = { showWarehouseManager = true },
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
                                     shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.testTag("topbar_warehouse_switcher"),
+                                    modifier = Modifier.size(44.dp),
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
+                                    Box(contentAlignment = Alignment.Center) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Storefront,
+                                            imageVector = Icons.Rounded.QrCodeScanner,
                                             contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Text(
-                                            text = "BAYROUTE • ${activeMap?.storeCode ?: "MAIN"}",
-                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Icon(
-                                            imageVector = Icons.Rounded.ArrowDropDown,
-                                            contentDescription = "Switch warehouse map",
-                                            modifier = Modifier.size(18.dp),
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                         )
                                     }
                                 }
-                            },
-                            actions = {
-                                IconButton(
-                                    onClick = { viewModel.setDarkModeOverride(!isDarkTheme) },
-                                    modifier = Modifier.testTag("theme_contrast_toggle"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Contrast,
-                                        contentDescription = "Toggle high contrast dark theme",
-                                    )
-                                }
-                            },
-                        )
+                                Spacer(modifier = Modifier.height(10.dp))
+                            }
+                        },
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(if (adaptive.isCompactHeight) 2.dp else 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            destinations.forEach { item ->
+                                val selected = currentDestination?.hasRoute(item.route::class) == true
+                                NavigationRailItem(
+                                    selected = selected,
+                                    onClick = { navigateTopLevel(item.route) },
+                                    icon = {
+                                        NavItemIcon(
+                                            icon = if (selected) item.selectedIcon else item.unselectedIcon,
+                                            label = stringResource(item.labelRes),
+                                            badgeCount = if (item.route is CartRoute) pendingCartUnits else 0,
+                                        )
+                                    },
+                                    label = if (adaptive.isCompactHeight) {
+                                        null
+                                    } else {
+                                        { Text(stringResource(item.labelRes)) }
+                                    },
+                                    modifier = Modifier.testTag(item.testTag),
+                                )
+                            }
+                        }
                     }
-                },
+                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+
+                Scaffold(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize(),
+                    contentWindowInsets = if (useNavRail) {
+                        WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.End)
+                    } else {
+                        WindowInsets(0, 0, 0, 0)
+                    },
+                    snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                    topBar = {
+                        if (!hideTopBar) {
+                            if (adaptive.isCompactHeight) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surface,
+                                    tonalElevation = 1.dp,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .statusBarsPadding()
+                                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Surface(
+                                            onClick = { showWarehouseManager = true },
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            shape = RoundedCornerShape(12.dp),
+                                            modifier = Modifier.testTag("topbar_warehouse_switcher"),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Storefront,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(15.dp),
+                                                )
+                                                Text(
+                                                    text = "BAYROUTE • ${activeMap?.storeCode ?: "MAIN"}",
+                                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.Rounded.ArrowDropDown,
+                                                    contentDescription = "Switch warehouse map",
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                            }
+                                        }
+                                        IconButton(
+                                            onClick = { viewModel.setDarkModeOverride(!isDarkTheme) },
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .testTag("theme_contrast_toggle"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Contrast,
+                                                contentDescription = "Toggle high contrast dark theme",
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                CenterAlignedTopAppBar(
+                                    title = {
+                                        Surface(
+                                            onClick = { showWarehouseManager = true },
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            shape = RoundedCornerShape(14.dp),
+                                            modifier = Modifier.testTag("topbar_warehouse_switcher"),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Storefront,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                                Text(
+                                                    text = "BAYROUTE • ${activeMap?.storeCode ?: "MAIN"}",
+                                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.Rounded.ArrowDropDown,
+                                                    contentDescription = "Switch warehouse map",
+                                                    modifier = Modifier.size(18.dp),
+                                                )
+                                            }
+                                        }
+                                    },
+                                    actions = {
+                                        IconButton(
+                                            onClick = { viewModel.setDarkModeOverride(!isDarkTheme) },
+                                            modifier = Modifier.testTag("theme_contrast_toggle"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Contrast,
+                                                contentDescription = "Toggle high contrast dark theme",
+                                            )
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    },
                 bottomBar = {
                     if (!useNavRail && !isMapEditorScreen) {
                         NavigationBar {
@@ -433,9 +525,10 @@ private fun BayRouteApp(
                         CartScreen(
                             cartItems = cartItems,
                             routePlan = cartRoutePlan,
-                            startZone = settings.startZone,
+                            availableStartOptions = availableStartOptions,
+                            activeStartOption = activeStartOption,
                             coldPriorityFirst = settings.coldPriorityFirst,
-                            onSelectStartZone = viewModel::setStartZone,
+                            onSelectStartOption = viewModel::selectStartOption,
                             onToggleColdPriority = viewModel::setColdPriorityFirst,
                             onToggleReturned = viewModel::toggleCartItemReturned,
                             onUpdateQuantity = viewModel::updateCartQuantity,
@@ -460,8 +553,9 @@ private fun BayRouteApp(
                             cartRoutePlan = cartRoutePlan,
                             singleItemRoute = singleItemRoute,
                             selectedStopNumber = selectedStopNumber,
-                            startZone = settings.startZone,
-                            onSelectStartZone = viewModel::setStartZone,
+                            availableStartOptions = availableStartOptions,
+                            activeStartOption = activeStartOption,
+                            onSelectStartOption = viewModel::selectStartOption,
                             onSelectStop = viewModel::selectMapStop,
                             onClearSingleItemRoute = viewModel::clearSingleItemRoute,
                             onAddItemToCart = { viewModel.addItemToCart(it) },
@@ -471,11 +565,19 @@ private fun BayRouteApp(
                             onOpenItemInfo = { openItemInfo(it.upc) },
                             floorLayout = activeFloorLayout,
                             activeMapName = activeMap?.name ?: "Warehouse",
+                            selectedFloorPoint = selectedFloorPoint,
+                            selectedFloorZoneId = selectedFloorZoneId,
+                            onSelectFloorPosition = viewModel::selectFloorPosition,
+                            onSaveStartLocation = { label, point, zoneId ->
+                                viewModel.saveStartLocationToActiveMap(label, point, zoneId)
+                            },
                             onOpenMapEditor = {
                                 val targetMapId = activeMap?.id ?: DEFAULT_WAREHOUSE_MAP_ID
                                 navController.navigate(MapEditorRoute(targetMapId))
                             },
                             onOpenMapSwitcher = { showWarehouseManager = true },
+                            routeFlowColorHex = settings.routeFlowColorHex,
+                            onSelectRouteFlowColor = viewModel::setRouteFlowColorHex,
                         )
                     }
 
@@ -524,11 +626,33 @@ private fun BayRouteApp(
                             onPinItemOnMap = viewModel::updateItemGridPosition,
                             onImportBackgroundImage = viewModel::importFloorplanBackground,
                             onAnalyzeBackgroundImage = viewModel::analyzeFloorplanBackground,
+                            onExportXmlToUri = { mapId, uri, layoutOverride, scope ->
+                                viewModel.exportMapXmlToUri(
+                                    mapId = mapId,
+                                    uri = uri,
+                                    layoutOverride = layoutOverride,
+                                    includeFloorplan = scope.includeFloorplan,
+                                    includeCatalog = scope.includeCatalog,
+                                )
+                            },
+                            onParseXmlFromUri = viewModel::parseXmlFromUri,
+                            onApplyImportedXml = { bundle, createNewMap, targetMapId, mapName, storeCode, applyFloorplan, applyCatalog ->
+                                viewModel.applyImportedXmlBundle(
+                                    bundle = bundle,
+                                    createNewMap = createNewMap,
+                                    targetMapId = targetMapId,
+                                    customMapName = mapName,
+                                    customStoreCode = storeCode,
+                                    applyFloorplan = applyFloorplan,
+                                    applyCatalog = applyCatalog,
+                                )
+                            },
                         )
                     }
                 }
             }
         }
+    }
     }
 
     if (showWarehouseManager) {
@@ -560,6 +684,27 @@ private fun BayRouteApp(
             onRenameMap = viewModel::renameWarehouseMap,
             onDuplicateMap = viewModel::duplicateWarehouseMap,
             onDeleteMap = viewModel::deleteWarehouseMap,
+            onExportXmlToUri = { mapId, uri, scope ->
+                viewModel.exportMapXmlToUri(
+                    mapId = mapId,
+                    uri = uri,
+                    layoutOverride = null,
+                    includeFloorplan = scope.includeFloorplan,
+                    includeCatalog = scope.includeCatalog,
+                )
+            },
+            onParseXmlFromUri = viewModel::parseXmlFromUri,
+            onApplyImportedXml = { bundle, createNewMap, targetMapId, mapName, storeCode, applyFloorplan, applyCatalog ->
+                viewModel.applyImportedXmlBundle(
+                    bundle = bundle,
+                    createNewMap = createNewMap,
+                    targetMapId = targetMapId,
+                    customMapName = mapName,
+                    customStoreCode = storeCode,
+                    applyFloorplan = applyFloorplan,
+                    applyCatalog = applyCatalog,
+                )
+            },
         )
     }
 }

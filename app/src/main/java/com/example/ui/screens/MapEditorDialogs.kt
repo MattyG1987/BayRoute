@@ -35,6 +35,9 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.HideImage
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LayersClear
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -76,6 +79,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.model.FloorDepartmentDefinition
+import com.example.data.model.FloorStartLocation
+import com.example.data.model.GridPoint
 import com.example.routing.FloorZoneTypeDefinition
 import com.example.routing.FloorplanDetectionResult
 import com.example.routing.FloorplanSizePreset
@@ -83,6 +88,7 @@ import com.example.routing.WarehouseFloorLayout
 import com.example.routing.WarehouseFloorplan
 import com.example.routing.ZoneKind
 import com.example.ui.theme.MonoCodeStyle
+import com.example.ui.theme.ReturnEmerald
 import java.util.UUID
 import kotlin.math.roundToInt
 
@@ -373,16 +379,20 @@ fun CustomMapDataDialog(
         zonesTypes: List<FloorZoneTypeDefinition>,
         aisleTags: List<String>,
         departments: List<FloorDepartmentDefinition>,
+        startLocations: List<FloorStartLocation>,
+        defaultStartLocationId: String?,
     ) -> Unit,
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var departments by remember(layout.departments) { mutableStateOf(layout.departments) }
     var aisleTags by remember(layout.standardAisleTags) { mutableStateOf(layout.standardAisleTags) }
     var zoneTypes by remember(layout.customZoneTypes) { mutableStateOf(layout.customZoneTypes) }
+    var startLocations by remember(layout.startLocations) { mutableStateOf(layout.startLocations) }
+    var defaultStartId by remember(layout.defaultStartLocationId) { mutableStateOf(layout.defaultStartLocationId) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.widthIn(max = 580.dp),
+        modifier = Modifier.widthIn(max = 600.dp),
         icon = { Icon(Icons.Rounded.Category, contentDescription = null) },
         title = { Text("Customize Floorplan Data") },
         text = {
@@ -391,7 +401,7 @@ fun CustomMapDataDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = "All departments, aisle tags, and zone presets are stored per floorplan.",
+                    text = "Departments, aisle tags, zone types, and start locations are saved with this floorplan.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -400,33 +410,47 @@ fun CustomMapDataDialog(
                     Tab(
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
-                        text = { Text("Depts (${departments.size})") },
+                        text = { Text("Starts (${startLocations.size})", maxLines = 1) },
                     )
                     Tab(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
-                        text = { Text("Aisles (${aisleTags.size})") },
+                        text = { Text("Depts (${departments.size})", maxLines = 1) },
                     )
                     Tab(
                         selected = selectedTab == 2,
                         onClick = { selectedTab = 2 },
-                        text = { Text("Zone Types (${zoneTypes.size})") },
+                        text = { Text("Aisles (${aisleTags.size})", maxLines = 1) },
+                    )
+                    Tab(
+                        selected = selectedTab == 3,
+                        onClick = { selectedTab = 3 },
+                        text = { Text("Zones (${zoneTypes.size})", maxLines = 1) },
                     )
                 }
 
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(340.dp)
+                        .height(350.dp)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     when (selectedTab) {
-                        0 -> DepartmentsEditorSection(
+                        0 -> StartLocationsEditorSection(
+                            layout = layout,
+                            startLocations = startLocations,
+                            defaultStartId = defaultStartId,
+                            onChange = { nextList, nextDefault ->
+                                startLocations = nextList
+                                defaultStartId = nextDefault
+                            },
+                        )
+                        1 -> DepartmentsEditorSection(
                             departments = departments,
                             onChange = { departments = it },
                         )
-                        1 -> AisleTagsEditorSection(
+                        2 -> AisleTagsEditorSection(
                             aisleTags = aisleTags,
                             onChange = { aisleTags = it },
                         )
@@ -441,7 +465,7 @@ fun CustomMapDataDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    onUpdateLayoutMetadata(zoneTypes, aisleTags, departments)
+                    onUpdateLayoutMetadata(zoneTypes, aisleTags, departments, startLocations, defaultStartId)
                     onDismiss()
                 },
                 modifier = Modifier.testTag("save_map_data_button"),
@@ -455,6 +479,149 @@ fun CustomMapDataDialog(
             }
         },
     )
+}
+
+@Composable
+private fun StartLocationsEditorSection(
+    layout: WarehouseFloorLayout,
+    startLocations: List<FloorStartLocation>,
+    defaultStartId: String?,
+    onChange: (List<FloorStartLocation>, String?) -> Unit,
+) {
+    var labelDraft by remember { mutableStateOf("") }
+    var xDraft by remember(layout.gridWidth) { mutableStateOf((layout.gridWidth / 2).toString()) }
+    var yDraft by remember(layout.gridHeight) { mutableStateOf((layout.gridHeight - 4).coerceAtLeast(1).toString()) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = labelDraft,
+            onValueChange = { labelDraft = it },
+            label = { Text("Start Location Name *") },
+            placeholder = { Text("e.g. Front Registers / Dock Door 2") },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("custom_start_label_input"),
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = xDraft,
+                onValueChange = { raw -> xDraft = raw.filter { it.isDigit() }.take(2) },
+                label = { Text("Grid X") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.weight(0.8f),
+            )
+            OutlinedTextField(
+                value = yDraft,
+                onValueChange = { raw -> yDraft = raw.filter { it.isDigit() }.take(2) },
+                label = { Text("Grid Y") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.weight(0.8f),
+            )
+            FilledTonalButton(
+                onClick = {
+                    val clean = labelDraft.trim()
+                    if (clean.isNotEmpty()) {
+                        val rawX = (xDraft.toIntOrNull() ?: (layout.gridWidth / 2))
+                            .coerceIn(1, (layout.gridWidth - 2).coerceAtLeast(1))
+                        val rawY = (yDraft.toIntOrNull() ?: (layout.gridHeight - 2))
+                            .coerceIn(1, (layout.gridHeight - 2).coerceAtLeast(1))
+                        val walkable = WarehouseFloorplan.nearestWalkable(layout, GridPoint(rawX, rawY))
+                        val created = FloorStartLocation(
+                            id = "start_${UUID.randomUUID().toString().take(8)}",
+                            label = clean,
+                            x = walkable.x,
+                            y = walkable.y,
+                        )
+                        val nextList = startLocations + created
+                        val nextDefault = defaultStartId ?: created.id
+                        onChange(nextList, nextDefault)
+                        labelDraft = ""
+                    }
+                },
+                enabled = labelDraft.isNotBlank(),
+                modifier = Modifier.testTag("add_custom_start_button"),
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text("Add")
+            }
+        }
+
+        HorizontalDivider()
+
+        if (startLocations.isEmpty()) {
+            Text(
+                text = "No custom start locations saved yet. Add one above or use the Start Pin tool on the map canvas.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            startLocations.forEach { start ->
+                val isDefault = defaultStartId == start.id
+                Card(
+                    shape = RoundedCornerShape(10.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MyLocation,
+                                contentDescription = null,
+                                tint = if (isDefault) ReturnEmerald else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Column {
+                                Text(
+                                    text = start.label,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                )
+                                Text(
+                                    text = "Grid (${start.x}, ${start.y})${if (isDefault) " • Default Start" else ""}",
+                                    style = MonoCodeStyle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = { onChange(startLocations, start.id) },
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (isDefault) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                                contentDescription = "Set as default start location",
+                                tint = if (isDefault) ReturnEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                val nextList = startLocations.filterNot { it.id == start.id }
+                                val nextDefault = if (defaultStartId == start.id) nextList.firstOrNull()?.id else defaultStartId
+                                onChange(nextList, nextDefault)
+                            },
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete start location", tint = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

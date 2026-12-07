@@ -11,7 +11,6 @@ import com.example.data.local.CartReturnWithItem
 import com.example.data.local.WarehouseItemEntity
 import com.example.data.local.WarehouseMapEntity
 import com.example.data.local.WarehouseSeedLoader
-import com.example.data.model.StartZone
 import com.example.routing.WarehouseFloorLayout
 import com.example.routing.WarehouseFloorplan
 import com.example.routing.WarehousePathfinder
@@ -90,9 +89,11 @@ class TabletLayoutRobolectricTest {
                 item = item2,
             ),
         )
+        val startOptions = WarehouseFloorplan.resolveStartOptions(layout)
+        val activeStart = WarehouseFloorplan.resolveActiveStartOption(layout, null)
         val routePlan = WarehousePathfinder.buildOptimalCartRoute(
             layout = layout,
-            startZone = StartZone.FRONT_REGISTERS,
+            startOption = activeStart,
             cartItems = entries,
             coldPriorityFirst = true,
         )
@@ -102,9 +103,10 @@ class TabletLayoutRobolectricTest {
                 CartScreen(
                     cartItems = entries,
                     routePlan = routePlan,
-                    startZone = StartZone.FRONT_REGISTERS,
+                    availableStartOptions = startOptions,
+                    activeStartOption = activeStart,
                     coldPriorityFirst = true,
-                    onSelectStartZone = {},
+                    onSelectStartOption = {},
                     onToggleColdPriority = {},
                     onToggleReturned = { _, _, _ -> },
                     onUpdateQuantity = { _, _ -> },
@@ -120,6 +122,7 @@ class TabletLayoutRobolectricTest {
         }
 
         composeRule.onNodeWithTag("cart_tablet_summary_pane").assertIsDisplayed()
+        composeRule.onNodeWithTag("cart_start_zone_chip").assertIsDisplayed()
         composeRule.onNodeWithTag("cart_card_${item1.upc}").assertIsDisplayed()
         composeRule.onNodeWithTag("cart_card_${item2.upc}").assertIsDisplayed()
     }
@@ -134,9 +137,11 @@ class TabletLayoutRobolectricTest {
                 item = item1,
             ),
         )
+        val startOptions = WarehouseFloorplan.resolveStartOptions(layout)
+        val activeStart = WarehouseFloorplan.resolveActiveStartOption(layout, null)
         val routePlan = WarehousePathfinder.buildOptimalCartRoute(
             layout = layout,
-            startZone = StartZone.FRONT_REGISTERS,
+            startOption = activeStart,
             cartItems = entries,
             coldPriorityFirst = true,
         )
@@ -147,9 +152,10 @@ class TabletLayoutRobolectricTest {
                     cartRoutePlan = routePlan,
                     singleItemRoute = null,
                     selectedStopNumber = 1,
-                    startZone = StartZone.FRONT_REGISTERS,
+                    availableStartOptions = startOptions,
+                    activeStartOption = activeStart,
                     floorLayout = layout,
-                    onSelectStartZone = {},
+                    onSelectStartOption = {},
                     onSelectStop = {},
                     onClearSingleItemRoute = {},
                     onAddItemToCart = {},
@@ -160,6 +166,7 @@ class TabletLayoutRobolectricTest {
         }
 
         composeRule.onNodeWithTag("warehouse_floor_canvas").assertIsDisplayed()
+        composeRule.onNodeWithTag("map_start_zone_chip").assertIsDisplayed()
         composeRule.onNodeWithTag("map_tablet_side_panel").assertIsDisplayed()
         composeRule.onNodeWithTag("map_mark_returned_button").assertIsDisplayed()
     }
@@ -220,9 +227,12 @@ class TabletLayoutRobolectricTest {
         composeRule.onNodeWithTag("editor_tablet_inspector").assertIsDisplayed()
         composeRule.onNodeWithTag("editor_save_button").assertIsDisplayed()
         composeRule.onNodeWithTag("editor_tool_ADD_ZONE").assertIsDisplayed()
+        composeRule.onNodeWithTag("editor_tool_ADD_START").assertIsDisplayed()
         composeRule.onNodeWithTag("editor_tool_PIN_ITEM").assertIsDisplayed()
         composeRule.onNodeWithTag("quick_grid_image_button").assertIsDisplayed()
         composeRule.onNodeWithTag("quick_map_data_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("editor_export_xml_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("editor_import_xml_button").assertIsDisplayed()
     }
 
     @Test
@@ -267,6 +277,8 @@ class TabletLayoutRobolectricTest {
         }
 
         composeRule.onNodeWithTag("create_warehouse_map_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("import_xml_map_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("export_xml_map_button_1").assertIsDisplayed()
         composeRule.onNodeWithTag("warehouse_map_card_1").assertIsDisplayed()
         composeRule.onNodeWithTag("warehouse_map_card_2").assertIsDisplayed()
     }

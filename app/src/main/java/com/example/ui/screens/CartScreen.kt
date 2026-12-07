@@ -44,8 +44,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -76,20 +74,23 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.CartReturnWithItem
 import com.example.data.local.WarehouseItemEntity
-import com.example.data.model.StartZone
 import com.example.routing.CartRoutePlan
+import com.example.routing.ResolvedStartOption
 import com.example.ui.components.ItemTagBadges
+import com.example.ui.components.StartLocationDropdownMenu
 import com.example.ui.theme.MonoCodeStyle
 import com.example.ui.theme.ReturnEmerald
 import com.example.ui.theme.ReturnEmeraldBgLight
+import com.example.ui.theme.rememberAdaptiveLayoutSpec
 
 @Composable
 fun CartScreen(
     cartItems: List<CartReturnWithItem>,
     routePlan: CartRoutePlan,
-    startZone: StartZone,
+    availableStartOptions: List<ResolvedStartOption>,
+    activeStartOption: ResolvedStartOption,
     coldPriorityFirst: Boolean,
-    onSelectStartZone: (StartZone) -> Unit,
+    onSelectStartOption: (ResolvedStartOption) -> Unit,
     onToggleColdPriority: (Boolean) -> Unit,
     onToggleReturned: (entryId: Long, itemName: String, currentlyReturned: Boolean) -> Unit,
     onUpdateQuantity: (entryId: Long, newQuantity: Int) -> Unit,
@@ -115,8 +116,12 @@ fun CartScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        val isExpanded = maxWidth >= 840.dp
-        val isMediumTablet = maxWidth >= 600.dp && !isExpanded
+        val adaptive = rememberAdaptiveLayoutSpec(
+            availableWidth = maxWidth,
+            availableHeight = maxHeight,
+        )
+        val isExpanded = adaptive.useSideBySidePanes
+        val isMediumGrid = adaptive.useStackedTabletPortrait || maxWidth >= 560.dp
 
         if (cartItems.isEmpty()) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -129,21 +134,24 @@ fun CartScreen(
                     estimatedMinutes = 0,
                     resumedFromItemName = null,
                     progress = 0f,
-                    startZone = startZone,
+                    availableStartOptions = availableStartOptions,
+                    activeStartOption = activeStartOption,
                     coldPriorityFirst = coldPriorityFirst,
                     showStartZoneMenu = showStartZoneMenu,
                     onShowStartZoneMenu = { showStartZoneMenu = it },
-                    onSelectStartZone = onSelectStartZone,
+                    onSelectStartOption = onSelectStartOption,
                     onToggleColdPriority = onToggleColdPriority,
                     onClearReturned = onClearReturned,
                     onRequestClearAll = { showClearAllDialog = true },
                     onOpenRouteMap = onOpenRouteMap,
+                    compactMode = adaptive.isCompactHeight,
                 )
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .padding(28.dp),
+                        .verticalScroll(rememberScrollState())
+                        .padding(if (adaptive.isCompactHeight) 16.dp else 28.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(
@@ -154,31 +162,31 @@ fun CartScreen(
                         Surface(
                             color = MaterialTheme.colorScheme.primaryContainer,
                             shape = CircleShape,
-                            modifier = Modifier.size(76.dp),
+                            modifier = Modifier.size(if (adaptive.isCompactHeight) 56.dp else 76.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Rounded.ShoppingCartCheckout,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(38.dp),
+                                    modifier = Modifier.size(if (adaptive.isCompactHeight) 28.dp else 38.dp),
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(if (adaptive.isCompactHeight) 10.dp else 16.dp))
                         Text(
                             text = stringResource(R.string.cart_empty_title),
-                            style = MaterialTheme.typography.titleLarge,
+                            style = if (adaptive.isCompactHeight) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                             textAlign = TextAlign.Center,
                         )
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = stringResource(R.string.cart_empty_body),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
                         )
-                        Spacer(modifier = Modifier.height(20.dp))
+                        Spacer(modifier = Modifier.height(if (adaptive.isCompactHeight) 12.dp else 20.dp))
                         Button(
                             onClick = onGoToScan,
                             modifier = Modifier.testTag("cart_empty_scan_button"),
@@ -191,13 +199,13 @@ fun CartScreen(
                 }
             }
         } else if (isExpanded) {
-            // Expanded Tablet: Two-Pane Cart Command Sidebar + Multi-Column Return Grid
+            // Side-by-side Cart Command Sidebar + Multi-Column Return Grid (landscape phones + tablets)
             Row(modifier = Modifier.fillMaxSize()) {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
                     tonalElevation = 2.dp,
                     modifier = Modifier
-                        .width(340.dp)
+                        .width(adaptive.sidePaneWidth)
                         .fillMaxHeight()
                         .testTag("cart_tablet_summary_pane"),
                 ) {
@@ -205,8 +213,8 @@ fun CartScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                            .padding(if (adaptive.isCompactHeight) 14.dp else 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (adaptive.isCompactHeight) 10.dp else 14.dp),
                     ) {
                         Text(
                             text = stringResource(R.string.cart_title),
@@ -298,7 +306,13 @@ fun CartScreen(
                             FilterChip(
                                 selected = true,
                                 onClick = { showStartZoneMenu = true },
-                                label = { Text("Start: ${startZone.label}") },
+                                label = {
+                                    Text(
+                                        text = "Start: ${activeStartOption.label}",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
                                 leadingIcon = {
                                     Icon(Icons.Rounded.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
                                 },
@@ -306,20 +320,13 @@ fun CartScreen(
                                     .fillMaxWidth()
                                     .testTag("cart_start_zone_chip"),
                             )
-                            DropdownMenu(
+                            StartLocationDropdownMenu(
                                 expanded = showStartZoneMenu,
                                 onDismissRequest = { showStartZoneMenu = false },
-                            ) {
-                                StartZone.entries.forEach { zone ->
-                                    DropdownMenuItem(
-                                        text = { Text(zone.label) },
-                                        onClick = {
-                                            onSelectStartZone(zone)
-                                            showStartZoneMenu = false
-                                        },
-                                    )
-                                }
-                            }
+                                options = availableStartOptions,
+                                activeOptionId = activeStartOption.id,
+                                onSelectOption = onSelectStartOption,
+                            )
                         }
 
                         FilterChip(
@@ -368,12 +375,13 @@ fun CartScreen(
                     onRemoveEntry = onRemoveEntry,
                     onFocusItemOnMap = onFocusItemOnMap,
                     onOpenItemInfo = onOpenItemInfo,
+                    minCardWidth = if (adaptive.isTabletDevice) 310.dp else 250.dp,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
                 )
             }
-        } else if (isMediumTablet) {
+        } else if (isMediumGrid) {
             Column(modifier = Modifier.fillMaxSize()) {
                 CartSummaryHeader(
                     cartItemsCount = cartItems.size,
@@ -384,15 +392,17 @@ fun CartScreen(
                     estimatedMinutes = routePlan.estimatedMinutes,
                     resumedFromItemName = routePlan.resumedFromItemName,
                     progress = progress,
-                    startZone = startZone,
+                    availableStartOptions = availableStartOptions,
+                    activeStartOption = activeStartOption,
                     coldPriorityFirst = coldPriorityFirst,
                     showStartZoneMenu = showStartZoneMenu,
                     onShowStartZoneMenu = { showStartZoneMenu = it },
-                    onSelectStartZone = onSelectStartZone,
+                    onSelectStartOption = onSelectStartOption,
                     onToggleColdPriority = onToggleColdPriority,
                     onClearReturned = onClearReturned,
                     onRequestClearAll = { showClearAllDialog = true },
                     onOpenRouteMap = onOpenRouteMap,
+                    compactMode = adaptive.isCompactHeight,
                 )
                 CartReturnGrid(
                     routePlan = routePlan,
@@ -402,6 +412,7 @@ fun CartScreen(
                     onRemoveEntry = onRemoveEntry,
                     onFocusItemOnMap = onFocusItemOnMap,
                     onOpenItemInfo = onOpenItemInfo,
+                    minCardWidth = if (adaptive.isTabletDevice) 300.dp else 240.dp,
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
@@ -418,15 +429,17 @@ fun CartScreen(
                     estimatedMinutes = routePlan.estimatedMinutes,
                     resumedFromItemName = routePlan.resumedFromItemName,
                     progress = progress,
-                    startZone = startZone,
+                    availableStartOptions = availableStartOptions,
+                    activeStartOption = activeStartOption,
                     coldPriorityFirst = coldPriorityFirst,
                     showStartZoneMenu = showStartZoneMenu,
                     onShowStartZoneMenu = { showStartZoneMenu = it },
-                    onSelectStartZone = onSelectStartZone,
+                    onSelectStartOption = onSelectStartOption,
                     onToggleColdPriority = onToggleColdPriority,
                     onClearReturned = onClearReturned,
                     onRequestClearAll = { showClearAllDialog = true },
                     onOpenRouteMap = onOpenRouteMap,
+                    compactMode = adaptive.isCompactHeight,
                 )
                 LazyColumn(
                     modifier = Modifier
@@ -532,15 +545,17 @@ private fun CartSummaryHeader(
     estimatedMinutes: Int,
     resumedFromItemName: String?,
     progress: Float,
-    startZone: StartZone,
+    availableStartOptions: List<ResolvedStartOption>,
+    activeStartOption: ResolvedStartOption,
     coldPriorityFirst: Boolean,
     showStartZoneMenu: Boolean,
     onShowStartZoneMenu: (Boolean) -> Unit,
-    onSelectStartZone: (StartZone) -> Unit,
+    onSelectStartOption: (ResolvedStartOption) -> Unit,
     onToggleColdPriority: (Boolean) -> Unit,
     onClearReturned: () -> Unit,
     onRequestClearAll: () -> Unit,
     onOpenRouteMap: () -> Unit,
+    compactMode: Boolean = false,
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -549,8 +564,8 @@ private fun CartSummaryHeader(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = if (compactMode) 12.dp else 16.dp, vertical = if (compactMode) 8.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compactMode) 6.dp else 10.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -642,26 +657,26 @@ private fun CartSummaryHeader(
                         FilterChip(
                             selected = true,
                             onClick = { onShowStartZoneMenu(true) },
-                            label = { Text("Start: ${startZone.label}") },
+                            label = {
+                                Text(
+                                    text = "Start: ${activeStartOption.label}",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 180.dp),
+                                )
+                            },
                             leadingIcon = {
                                 Icon(Icons.Rounded.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
                             },
                             modifier = Modifier.testTag("cart_start_zone_chip"),
                         )
-                        DropdownMenu(
+                        StartLocationDropdownMenu(
                             expanded = showStartZoneMenu,
                             onDismissRequest = { onShowStartZoneMenu(false) },
-                        ) {
-                            StartZone.entries.forEach { zone ->
-                                DropdownMenuItem(
-                                    text = { Text(zone.label) },
-                                    onClick = {
-                                        onSelectStartZone(zone)
-                                        onShowStartZoneMenu(false)
-                                    },
-                                )
-                            }
-                        }
+                            options = availableStartOptions,
+                            activeOptionId = activeStartOption.id,
+                            onSelectOption = onSelectStartOption,
+                        )
                     }
 
                     FilterChip(
@@ -701,11 +716,12 @@ private fun CartReturnGrid(
     onFocusItemOnMap: (WarehouseItemEntity) -> Unit,
     onOpenItemInfo: (WarehouseItemEntity) -> Unit,
     modifier: Modifier = Modifier,
+    minCardWidth: androidx.compose.ui.unit.Dp = 310.dp,
 ) {
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minSize = 310.dp),
+        columns = GridCells.Adaptive(minSize = minCardWidth),
         modifier = modifier,
-        contentPadding = PaddingValues(18.dp),
+        contentPadding = PaddingValues(14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

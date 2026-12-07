@@ -10,8 +10,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -35,15 +38,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.AddLocationAlt
 import androidx.compose.material.icons.rounded.AddShoppingCart
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EditLocationAlt
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -57,6 +65,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -98,14 +107,20 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.local.WarehouseItemEntity
 import com.example.data.model.ElementOrientation
+import com.example.data.model.FloorStartLocation
 import com.example.data.model.GridPoint
-import com.example.data.model.StartZone
+import com.example.data.preferences.DEFAULT_ROUTE_FLOW_COLOR_HEX
 import com.example.routing.CartRoutePlan
+import com.example.routing.ResolvedStartOption
+import com.example.routing.RouteColorPresets
+import com.example.routing.RoutePathGeometry
 import com.example.routing.RouteStop
 import com.example.routing.SingleItemRoute
+import com.example.routing.StartOptionSource
 import com.example.routing.WarehouseFloorLayout
 import com.example.routing.WarehouseFloorplan
 import com.example.routing.ZoneKind
+import com.example.ui.components.StartLocationDropdownMenu
 import java.io.File
 import kotlin.math.roundToInt
 import com.example.ui.theme.ColdChainCyan
@@ -116,6 +131,7 @@ import com.example.ui.theme.ReturnEmerald
 import com.example.ui.theme.SpaceGroteskFontFamily
 import com.example.ui.theme.WarehouseAmber
 import com.example.ui.theme.WarehouseNavy
+import com.example.ui.theme.rememberAdaptiveLayoutSpec
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -127,8 +143,9 @@ fun FloorMapScreen(
     cartRoutePlan: CartRoutePlan,
     singleItemRoute: SingleItemRoute?,
     selectedStopNumber: Int?,
-    startZone: StartZone,
-    onSelectStartZone: (StartZone) -> Unit,
+    availableStartOptions: List<ResolvedStartOption>,
+    activeStartOption: ResolvedStartOption,
+    onSelectStartOption: (ResolvedStartOption) -> Unit,
     onSelectStop: (Int?) -> Unit,
     onClearSingleItemRoute: () -> Unit,
     onAddItemToCart: (WarehouseItemEntity) -> Unit,
@@ -137,12 +154,28 @@ fun FloorMapScreen(
     modifier: Modifier = Modifier,
     floorLayout: WarehouseFloorLayout = WarehouseFloorplan.blankLayout,
     activeMapName: String = "Warehouse",
+    selectedFloorPoint: GridPoint? = null,
+    selectedFloorZoneId: String? = null,
+    onSelectFloorPosition: (GridPoint?, String?) -> Unit = { _, _ -> },
+    onSaveStartLocation: (label: String, point: GridPoint, linkedZoneId: String?) -> Unit = { _, _, _ -> },
     onOpenMapEditor: () -> Unit = {},
     onOpenMapSwitcher: () -> Unit = {},
+    routeFlowColorHex: String = DEFAULT_ROUTE_FLOW_COLOR_HEX,
+    onSelectRouteFlowColor: (String) -> Unit = {},
 ) {
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
     var showStartMenu by remember { mutableStateOf(false) }
+    var showColorMenu by remember { mutableStateOf(false) }
+    var showCustomColorDialog by remember { mutableStateOf(false) }
+    var showSaveStartDialog by remember { mutableStateOf(false) }
+    var saveDialogPoint by remember { mutableStateOf(activeStartOption.point) }
+    var saveDialogZoneId by remember { mutableStateOf<String?>(null) }
+
+    val rootAdaptive = rememberAdaptiveLayoutSpec()
+    val baseRouteColor = remember(routeFlowColorHex) {
+        Color(RoutePathGeometry.parseColorInt(routeFlowColorHex))
+    }
 
     val activeStop: RouteStop? = remember(cartRoutePlan, selectedStopNumber) {
         if (cartRoutePlan.stops.isEmpty()) {
@@ -153,206 +186,224 @@ fun FloorMapScreen(
         }
     }
 
+    val headerSubtitle = remember(singleItemRoute, cartRoutePlan, floorLayout) {
+        when {
+            singleItemRoute != null ->
+                "Direct Route: ${singleItemRoute.item.aisle} • ${singleItemRoute.item.shelfNumber}"
+            cartRoutePlan.stops.isNotEmpty() && cartRoutePlan.resumedFromItemName != null ->
+                "From ${cartRoutePlan.resumedFromItemName} → ${cartRoutePlan.stops.size} stops • ~${cartRoutePlan.estimatedMinutes} min"
+            cartRoutePlan.stops.isNotEmpty() ->
+                "6-Wheel Cart Loop: ${cartRoutePlan.stops.size} stops • ~${cartRoutePlan.estimatedMinutes} min"
+            else -> "Pinch to zoom • ${floorLayout.gridWidth}×${floorLayout.gridHeight} grid • ${floorLayout.zones.size} zones"
+        }
+    }
+
+    @Composable
+    fun MapActionControlsStrip(modifier: Modifier = Modifier) {
+        Row(
+            modifier = modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilledTonalButton(
+                onClick = onOpenMapEditor,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.testTag("map_edit_floorplan_button"),
+            ) {
+                Icon(Icons.Rounded.EditLocationAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Edit Map", maxLines = 1)
+            }
+
+            FilledTonalIconButton(
+                onClick = onOpenMapSwitcher,
+                modifier = Modifier
+                    .size(44.dp)
+                    .testTag("map_switch_warehouse_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Storefront,
+                    contentDescription = "Switch or manage warehouse maps",
+                )
+            }
+
+            Box {
+                FilterChip(
+                    selected = true,
+                    onClick = { showStartMenu = true },
+                    label = {
+                        Text(
+                            text = activeStartOption.label,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 112.dp),
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    trailingIcon = {
+                        Icon(Icons.Rounded.ArrowDropDown, contentDescription = "Select start location", modifier = Modifier.size(16.dp))
+                    },
+                    modifier = Modifier.testTag("map_start_zone_chip"),
+                )
+                StartLocationDropdownMenu(
+                    expanded = showStartMenu,
+                    onDismissRequest = { showStartMenu = false },
+                    options = availableStartOptions,
+                    activeOptionId = activeStartOption.id,
+                    onSelectOption = onSelectStartOption,
+                    onRequestSaveNewStart = {
+                        saveDialogPoint = selectedFloorPoint ?: activeStartOption.point
+                        saveDialogZoneId = selectedFloorZoneId
+                        showSaveStartDialog = true
+                    },
+                )
+            }
+
+            Box {
+                FilterChip(
+                    selected = false,
+                    onClick = { showColorMenu = true },
+                    label = { Text("Path", maxLines = 1) },
+                    leadingIcon = {
+                        Box(
+                            modifier = Modifier
+                                .size(13.dp)
+                                .background(baseRouteColor, CircleShape)
+                                .border(1.dp, Color.White, CircleShape),
+                        )
+                    },
+                    trailingIcon = {
+                        Icon(Icons.Rounded.ArrowDropDown, contentDescription = "Choose path color", modifier = Modifier.size(16.dp))
+                    },
+                    modifier = Modifier.testTag("map_color_picker_chip"),
+                )
+                RouteColorDropdownMenu(
+                    expanded = showColorMenu,
+                    activeHex = routeFlowColorHex,
+                    onDismiss = { showColorMenu = false },
+                    onSelectHex = { hex ->
+                        onSelectRouteFlowColor(hex)
+                        showColorMenu = false
+                    },
+                    onOpenCustomHex = {
+                        showColorMenu = false
+                        showCustomColorDialog = true
+                    },
+                )
+            }
+
+            FilledTonalIconButton(
+                onClick = {
+                    zoomScale = 1f
+                    panOffset = Offset.Zero
+                },
+                modifier = Modifier
+                    .size(44.dp)
+                    .testTag("map_reset_zoom_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CenterFocusStrong,
+                    contentDescription = stringResource(R.string.map_reset_zoom),
+                )
+            }
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        // Top Map Controls Header
+        // Top Map Controls Header — adapts cleanly to portrait phone, landscape phone, and tablet
         Surface(
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 2.dp,
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            if (rootAdaptive.totalScreenWidthDp >= 560.dp || rootAdaptive.isCompactHeight) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            horizontal = if (rootAdaptive.isCompactHeight) 12.dp else 16.dp,
+                            vertical = if (rootAdaptive.isCompactHeight) 5.dp else 10.dp,
+                        ),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = activeMapName,
-                            style = MaterialTheme.typography.titleLarge,
+                            style = if (rootAdaptive.isCompactHeight) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Text(
-                            text = when {
-                                singleItemRoute != null ->
-                                    "Direct Route: ${singleItemRoute.item.aisle} • ${singleItemRoute.item.shelfNumber}"
-                                cartRoutePlan.stops.isNotEmpty() && cartRoutePlan.resumedFromItemName != null ->
-                                    "From ${cartRoutePlan.resumedFromItemName} → ${cartRoutePlan.stops.size} stops • ~${cartRoutePlan.estimatedMinutes} min"
-                                cartRoutePlan.stops.isNotEmpty() ->
-                                    "6-Wheel Cart Loop: ${cartRoutePlan.stops.size} stops • ~${cartRoutePlan.estimatedMinutes} min"
-                                else -> "Pinch to zoom • ${floorLayout.gridWidth}×${floorLayout.gridHeight} grid • ${floorLayout.zones.size} zones"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        FilledTonalButton(
-                            onClick = onOpenMapEditor,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.testTag("map_edit_floorplan_button"),
-                        ) {
-                            Icon(Icons.Rounded.EditLocationAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Edit Map", maxLines = 1)
-                        }
-
-                        FilledTonalIconButton(
-                            onClick = onOpenMapSwitcher,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .testTag("map_switch_warehouse_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Storefront,
-                                contentDescription = "Switch or manage warehouse maps",
-                            )
-                        }
-
-                        Box {
-                            FilterChip(
-                                selected = true,
-                                onClick = { showStartMenu = true },
-                                label = { Text(startZone.label.substringBefore(" ")) },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
-                                },
-                                modifier = Modifier.testTag("map_start_zone_chip"),
-                            )
-                            DropdownMenu(
-                                expanded = showStartMenu,
-                                onDismissRequest = { showStartMenu = false },
-                            ) {
-                                StartZone.entries.forEach { zone ->
-                                    DropdownMenuItem(
-                                        text = { Text(zone.label) },
-                                        onClick = {
-                                            onSelectStartZone(zone)
-                                            showStartMenu = false
-                                        },
-                                    )
-                                }
-                            }
-                        }
-
-                        FilledTonalIconButton(
-                            onClick = {
-                                zoomScale = 1f
-                                panOffset = Offset.Zero
-                            },
-                            modifier = Modifier
-                                .size(44.dp)
-                                .testTag("map_reset_zoom_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CenterFocusStrong,
-                                contentDescription = stringResource(R.string.map_reset_zoom),
+                        if (!rootAdaptive.isCompactHeight) {
+                            Text(
+                                text = headerSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
+                    MapActionControlsStrip()
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = activeMapName,
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = headerSubtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    MapActionControlsStrip(modifier = Modifier.fillMaxWidth())
                 }
             }
         }
 
-        // Interactive Map Canvas Area + Adaptive Supporting Side Panel on Tablets (>=600dp)
+        // Interactive Map Canvas Area + Adaptive Supporting Panel (Side-by-side landscape/expanded vs Stacked Tablet Portrait vs Overlay Phone Portrait)
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
         ) {
-            val isTablet = maxWidth >= 600.dp
-            val sidePanelWidth = if (maxWidth >= 900.dp) 380.dp else 320.dp
+            val adaptive = rememberAdaptiveLayoutSpec(
+                availableWidth = maxWidth,
+                availableHeight = maxHeight,
+            )
 
-            if (isTablet) {
-                Row(modifier = Modifier.fillMaxSize()) {
-                    // Unobstructed Warehouse Floorplan Canvas
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clipToBounds(),
-                    ) {
-                        WarehouseFloorMapCanvas(
-                            floorLayout = floorLayout,
-                            cartRoutePlan = cartRoutePlan,
-                            singleItemRoute = singleItemRoute,
-                            activeStopNumber = activeStop?.stopNumber,
-                            startZone = startZone,
-                            zoomScale = zoomScale,
-                            panOffset = panOffset,
-                            onTransform = { zoomDelta, panDelta, canvasSize ->
-                                val newScale = (zoomScale * zoomDelta).coerceIn(1f, 5.5f)
-                                val maxOffsetX = ((newScale - 1f) * canvasSize.width) / 2f + 80f
-                                val maxOffsetY = ((newScale - 1f) * canvasSize.height) / 2f + 80f
-                                zoomScale = newScale
-                                panOffset = if (newScale <= 1.02f) {
-                                    Offset.Zero
-                                } else {
-                                    Offset(
-                                        x = (panOffset.x + panDelta.x).coerceIn(-maxOffsetX, maxOffsetX),
-                                        y = (panOffset.y + panDelta.y).coerceIn(-maxOffsetY, maxOffsetY),
-                                    )
-                                }
-                            },
-                            onStopTapped = { stopNum ->
-                                onSelectStop(stopNum)
-                            },
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .testTag("warehouse_floor_canvas"),
-                        )
-
-                        MapLegendPill(
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(12.dp),
-                        )
-                    }
-
-                    VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                    // Right Supporting Pane
-                    TabletMapSupportingPanel(
-                        cartRoutePlan = cartRoutePlan,
-                        singleItemRoute = singleItemRoute,
-                        activeStop = activeStop,
-                        onSelectStop = { onSelectStop(it) },
-                        onClearSingleItemRoute = onClearSingleItemRoute,
-                        onAddItemToCart = onAddItemToCart,
-                        onMarkEntryReturned = onMarkEntryReturned,
-                        onOpenItemInfo = onOpenItemInfo,
-                        modifier = Modifier
-                            .width(sidePanelWidth)
-                            .fillMaxHeight(),
-                    )
-                }
-            } else {
+            @Composable
+            fun MapCanvasViewport(
+                overlayCompactBannerTopPadding: Boolean,
+                modifier: Modifier = Modifier,
+            ) {
                 Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clipToBounds(),
+                    modifier = modifier.clipToBounds(),
                 ) {
                     WarehouseFloorMapCanvas(
                         floorLayout = floorLayout,
                         cartRoutePlan = cartRoutePlan,
                         singleItemRoute = singleItemRoute,
                         activeStopNumber = activeStop?.stopNumber,
-                        startZone = startZone,
+                        activeStartOption = activeStartOption,
+                        selectedFloorPoint = selectedFloorPoint,
+                        selectedFloorZoneId = selectedFloorZoneId,
+                        routeFlowColorHex = routeFlowColorHex,
                         zoomScale = zoomScale,
                         panOffset = panOffset,
                         onTransform = { zoomDelta, panDelta, canvasSize ->
@@ -369,8 +420,13 @@ fun FloorMapScreen(
                                 )
                             }
                         },
-                        onStopTapped = { stopNum ->
-                            onSelectStop(stopNum)
+                        onStopTapped = { stopNum -> onSelectStop(stopNum) },
+                        onSavedStartTapped = { start ->
+                            availableStartOptions.firstOrNull { it.id == "saved:${start.id}" }
+                                ?.let(onSelectStartOption)
+                        },
+                        onFloorCellTapped = { point, zoneId ->
+                            onSelectFloorPosition(point, zoneId)
                         },
                         modifier = Modifier
                             .fillMaxSize()
@@ -378,38 +434,133 @@ fun FloorMapScreen(
                     )
 
                     MapLegendPill(
+                        activeRouteColor = baseRouteColor,
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(10.dp),
+                            .padding(if (adaptive.isCompactHeight) 8.dp else 12.dp),
                     )
 
-                    // Bottom Overlay Card: Single Item Route OR Active Cart Stop Strip
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                    ) {
-                        when {
-                            singleItemRoute != null -> {
-                                SingleItemOverlayCard(
-                                    route = singleItemRoute,
-                                    onAddToCart = { onAddItemToCart(singleItemRoute.item) },
-                                    onOpenInfo = { onOpenItemInfo(singleItemRoute.item) },
-                                    onSwitchToCartRoute = onClearSingleItemRoute,
+                    selectedFloorPoint?.let { selPoint ->
+                        FloorSelectionActionBanner(
+                            label = WarehouseFloorplan.suggestLabelForCell(floorLayout, selPoint, selectedFloorZoneId),
+                            point = selPoint,
+                            onUseAsStart = {
+                                val selectedOpt = availableStartOptions.firstOrNull {
+                                    it.source == StartOptionSource.SELECTED_POSITION
+                                } ?: ResolvedStartOption(
+                                    id = "selected:pos:${selPoint.x},${selPoint.y}",
+                                    label = WarehouseFloorplan.suggestLabelForCell(floorLayout, selPoint, selectedFloorZoneId),
+                                    detail = "Position (${selPoint.x}, ${selPoint.y})",
+                                    point = selPoint,
+                                    source = StartOptionSource.SELECTED_POSITION,
                                 )
-                            }
-                            cartRoutePlan.stops.isNotEmpty() -> {
-                                CartStopsOverlayStrip(
-                                    stops = cartRoutePlan.stops,
-                                    activeStop = activeStop,
-                                    onSelectStop = { onSelectStop(it) },
-                                    onOpenInfo = onOpenItemInfo,
-                                    onMarkReturned = onMarkEntryReturned,
-                                )
-                            }
-                            else -> {
-                                EmptyRouteBanner()
+                                onSelectStartOption(selectedOpt)
+                            },
+                            onSaveAsStart = {
+                                saveDialogPoint = selPoint
+                                saveDialogZoneId = selectedFloorZoneId
+                                showSaveStartDialog = true
+                            },
+                            onClear = { onSelectFloorPosition(null, null) },
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(
+                                    top = if (overlayCompactBannerTopPadding) 48.dp else if (adaptive.isCompactHeight) 8.dp else 12.dp,
+                                    end = if (adaptive.isCompactHeight) 8.dp else 12.dp,
+                                ),
+                        )
+                    }
+                }
+            }
+
+            when {
+                adaptive.useSideBySidePanes -> {
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        MapCanvasViewport(
+                            overlayCompactBannerTopPadding = false,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                        )
+                        VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        TabletMapSupportingPanel(
+                            cartRoutePlan = cartRoutePlan,
+                            singleItemRoute = singleItemRoute,
+                            activeStop = activeStop,
+                            onSelectStop = { onSelectStop(it) },
+                            onClearSingleItemRoute = onClearSingleItemRoute,
+                            onAddItemToCart = onAddItemToCart,
+                            onMarkEntryReturned = onMarkEntryReturned,
+                            onOpenItemInfo = onOpenItemInfo,
+                            compactMode = adaptive.isCompactHeight,
+                            modifier = Modifier
+                                .width(adaptive.sidePaneWidth)
+                                .fillMaxHeight(),
+                        )
+                    }
+                }
+
+                adaptive.useStackedTabletPortrait -> {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        MapCanvasViewport(
+                            overlayCompactBannerTopPadding = false,
+                            modifier = Modifier
+                                .weight(0.58f)
+                                .fillMaxWidth(),
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        TabletMapSupportingPanel(
+                            cartRoutePlan = cartRoutePlan,
+                            singleItemRoute = singleItemRoute,
+                            activeStop = activeStop,
+                            onSelectStop = { onSelectStop(it) },
+                            onClearSingleItemRoute = onClearSingleItemRoute,
+                            onAddItemToCart = onAddItemToCart,
+                            onMarkEntryReturned = onMarkEntryReturned,
+                            onOpenItemInfo = onOpenItemInfo,
+                            compactMode = false,
+                            modifier = Modifier
+                                .weight(0.42f)
+                                .fillMaxWidth(),
+                        )
+                    }
+                }
+
+                else -> {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        MapCanvasViewport(
+                            overlayCompactBannerTopPadding = true,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+
+                        // Bottom Overlay Card: Single Item Route OR Active Cart Stop Strip
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                        ) {
+                            when {
+                                singleItemRoute != null -> {
+                                    SingleItemOverlayCard(
+                                        route = singleItemRoute,
+                                        onAddToCart = { onAddItemToCart(singleItemRoute.item) },
+                                        onOpenInfo = { onOpenItemInfo(singleItemRoute.item) },
+                                        onSwitchToCartRoute = onClearSingleItemRoute,
+                                    )
+                                }
+                                cartRoutePlan.stops.isNotEmpty() -> {
+                                    CartStopsOverlayStrip(
+                                        stops = cartRoutePlan.stops,
+                                        activeStop = activeStop,
+                                        onSelectStop = { onSelectStop(it) },
+                                        onOpenInfo = onOpenItemInfo,
+                                        onMarkReturned = onMarkEntryReturned,
+                                    )
+                                }
+                                else -> {
+                                    EmptyRouteBanner()
+                                }
                             }
                         }
                     }
@@ -417,10 +568,270 @@ fun FloorMapScreen(
             }
         }
     }
+
+    if (showSaveStartDialog) {
+        SaveFloorStartLocationDialog(
+            initialLabel = WarehouseFloorplan.suggestLabelForCell(floorLayout, saveDialogPoint, saveDialogZoneId),
+            point = saveDialogPoint,
+            onDismiss = { showSaveStartDialog = false },
+            onConfirm = { label ->
+                onSaveStartLocation(label, saveDialogPoint, saveDialogZoneId)
+                showSaveStartDialog = false
+            },
+        )
+    }
+
+    if (showCustomColorDialog) {
+        RouteCustomColorDialog(
+            currentHex = routeFlowColorHex,
+            onDismiss = { showCustomColorDialog = false },
+            onConfirm = { chosenHex ->
+                onSelectRouteFlowColor(chosenHex)
+                showCustomColorDialog = false
+            },
+        )
+    }
 }
 
 @Composable
-private fun MapLegendPill(modifier: Modifier = Modifier) {
+private fun RouteColorDropdownMenu(
+    expanded: Boolean,
+    activeHex: String,
+    onDismiss: () -> Unit,
+    onSelectHex: (String) -> Unit,
+    onOpenCustomHex: () -> Unit,
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+    ) {
+        RouteColorPresets.options.forEach { preset ->
+            val selected = activeHex.equals(preset.hex, ignoreCase = true)
+            DropdownMenuItem(
+                text = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .background(Color(RoutePathGeometry.parseColorInt(preset.hex)), CircleShape)
+                                .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                        )
+                        Text(preset.label)
+                    }
+                },
+                trailingIcon = if (selected) {
+                    { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                } else {
+                    null
+                },
+                onClick = { onSelectHex(preset.hex) },
+            )
+        }
+        HorizontalDivider()
+        DropdownMenuItem(
+            text = { Text("Custom Hex Color…") },
+            leadingIcon = { Icon(Icons.Rounded.Palette, contentDescription = null, modifier = Modifier.size(18.dp)) },
+            onClick = onOpenCustomHex,
+        )
+    }
+}
+
+@Composable
+private fun RouteCustomColorDialog(
+    currentHex: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var hexDraft by remember(currentHex) { mutableStateOf(currentHex.uppercase()) }
+    val previewColor = remember(hexDraft) {
+        Color(RoutePathGeometry.parseColorInt(hexDraft))
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.widthIn(max = 420.dp),
+        icon = {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .background(previewColor, CircleShape)
+                    .border(2.dp, Color.White, CircleShape),
+            )
+        },
+        title = { Text("Custom Path Flow Color") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Pick a preset or enter a #RRGGBB hex code for animated route streams.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    RouteColorPresets.options.forEach { preset ->
+                        Surface(
+                            onClick = { hexDraft = preset.hex.uppercase() },
+                            shape = CircleShape,
+                            color = Color(RoutePathGeometry.parseColorInt(preset.hex)),
+                            border = BorderStroke(
+                                width = if (hexDraft.equals(preset.hex, ignoreCase = true)) 2.5.dp else 1.dp,
+                                color = if (hexDraft.equals(preset.hex, ignoreCase = true)) MaterialTheme.colorScheme.onSurface else Color.White,
+                            ),
+                            modifier = Modifier.size(32.dp),
+                        ) {}
+                    }
+                }
+                OutlinedTextField(
+                    value = hexDraft,
+                    onValueChange = { hexDraft = it },
+                    label = { Text("Hex Color (#RRGGBB)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("route_custom_hex_input"),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val cleaned = hexDraft.trim().let { if (it.startsWith("#")) it else "#$it" }
+                    onConfirm(cleaned)
+                },
+                modifier = Modifier.testTag("confirm_route_color_button"),
+            ) {
+                Text("Apply Color")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}
+
+@Composable
+private fun FloorSelectionActionBanner(
+    label: String,
+    point: GridPoint,
+    onUseAsStart: () -> Unit,
+    onSaveAsStart: () -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.2.dp, ReturnEmerald),
+        tonalElevation = 4.dp,
+        modifier = modifier.testTag("floor_selection_banner"),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Column(modifier = Modifier.widthIn(max = 120.dp)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "(${point.x}, ${point.y})",
+                    style = MonoCodeStyle,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            FilledTonalButton(
+                onClick = onUseAsStart,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                modifier = Modifier.testTag("selection_set_start_button"),
+            ) {
+                Text("Set Start", maxLines = 1)
+            }
+            IconButton(
+                onClick = onSaveAsStart,
+                modifier = Modifier
+                    .size(34.dp)
+                    .testTag("selection_save_start_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AddLocationAlt,
+                    contentDescription = "Save start location",
+                    tint = ReturnEmerald,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            IconButton(
+                onClick = onClear,
+                modifier = Modifier.size(30.dp),
+            ) {
+                Icon(Icons.Rounded.Close, contentDescription = "Clear selection", modifier = Modifier.size(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SaveFloorStartLocationDialog(
+    initialLabel: String,
+    point: GridPoint,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var labelDraft by remember(initialLabel) { mutableStateOf(initialLabel) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.widthIn(max = 420.dp),
+        icon = { Icon(Icons.Rounded.MyLocation, contentDescription = null, tint = ReturnEmerald) },
+        title = { Text("Save Start Location") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Save grid position (${point.x}, ${point.y}) to this floorplan's start locations list.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = labelDraft,
+                    onValueChange = { labelDraft = it },
+                    label = { Text("Start Name") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("save_start_dialog_input"),
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(labelDraft.trim().ifEmpty { initialLabel }) },
+                modifier = Modifier.testTag("confirm_save_start_button"),
+            ) {
+                Text("Save Start")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        },
+    )
+}
+
+@Composable
+private fun MapLegendPill(
+    activeRouteColor: Color,
+    modifier: Modifier = Modifier,
+) {
     Surface(
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
         shape = RoundedCornerShape(12.dp),
@@ -433,7 +844,7 @@ private fun MapLegendPill(modifier: Modifier = Modifier) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LegendDot(color = ReturnEmerald, label = "Start")
-            LegendDot(color = WarehouseAmber, label = "Path")
+            LegendDot(color = activeRouteColor, label = "Path")
             LegendDot(color = EndcapPurple, label = "Endcap")
             LegendDot(color = ColdChainCyan, label = "Cold")
         }
@@ -478,6 +889,7 @@ private fun TabletMapSupportingPanel(
     onAddItemToCart: (WarehouseItemEntity) -> Unit,
     onMarkEntryReturned: (entryId: Long, itemName: String) -> Unit,
     onOpenItemInfo: (WarehouseItemEntity) -> Unit,
+    compactMode: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -491,8 +903,8 @@ private fun TabletMapSupportingPanel(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                        .padding(if (compactMode) 10.dp else 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (compactMode) 10.dp else 14.dp),
                 ) {
                     Text(
                         text = "DIRECT ITEM ROUTE",
@@ -521,8 +933,11 @@ private fun TabletMapSupportingPanel(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                            .padding(
+                                horizontal = if (compactMode) 12.dp else 16.dp,
+                                vertical = if (compactMode) 8.dp else 14.dp,
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
                             text = "ORDERED RETURN STOPS (${cartRoutePlan.stops.size})",
@@ -911,11 +1326,16 @@ private fun WarehouseFloorMapCanvas(
     cartRoutePlan: CartRoutePlan,
     singleItemRoute: SingleItemRoute?,
     activeStopNumber: Int?,
-    startZone: StartZone,
+    activeStartOption: ResolvedStartOption,
+    selectedFloorPoint: GridPoint?,
+    selectedFloorZoneId: String?,
+    routeFlowColorHex: String,
     zoomScale: Float,
     panOffset: Offset,
     onTransform: (zoomDelta: Float, panDelta: Offset, canvasSize: IntSize) -> Unit,
     onStopTapped: (Int) -> Unit,
+    onSavedStartTapped: (FloorStartLocation) -> Unit,
+    onFloorCellTapped: (GridPoint, String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val textMeasurer = rememberTextMeasurer()
@@ -943,6 +1363,20 @@ private fun WarehouseFloorMapCanvas(
     val checkoutColor = if (isDark) Color(0xFF1C3526) else Color(0xFFD8F3DC)
     val labelInk = if (isDark) Color(0xFFD7E3F0) else Color(0xFF1E2D3D)
 
+    val baseRouteArgb = remember(routeFlowColorHex) {
+        RoutePathGeometry.parseColorInt(routeFlowColorHex)
+    }
+    val activeLegs = remember(singleItemRoute, cartRoutePlan) {
+        if (singleItemRoute != null) {
+            listOf(singleItemRoute.path)
+        } else {
+            cartRoutePlan.stops.map { it.segmentPath }.filter { it.size >= 2 }
+        }
+    }
+    val routeGeometry = remember(activeLegs) {
+        RoutePathGeometry.buildGeometry(activeLegs)
+    }
+
     val pulseTransition = rememberInfiniteTransition(label = "target_pulse")
     val pulseRadiusFactor by pulseTransition.animateFloat(
         initialValue = 1.0f,
@@ -952,6 +1386,15 @@ private fun WarehouseFloorMapCanvas(
             repeatMode = RepeatMode.Reverse,
         ),
         label = "pulse_r",
+    )
+    val flowPhase by pulseTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1300, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "route_flow_phase",
     )
 
     val stopsToDraw = if (singleItemRoute == null) cartRoutePlan.stops else emptyList()
@@ -966,7 +1409,7 @@ private fun WarehouseFloorMapCanvas(
             }
             .pointerInput(stopsToDraw, floorLayout, zoomScale, panOffset, canvasSize) {
                 detectTapGestures { tapOffset ->
-                    if (canvasSize.width == 0 || canvasSize.height == 0 || stopsToDraw.isEmpty()) return@detectTapGestures
+                    if (canvasSize.width == 0 || canvasSize.height == 0) return@detectTapGestures
                     val layout = computeMapTransform(
                         canvasWidth = canvasSize.width.toFloat(),
                         canvasHeight = canvasSize.height.toFloat(),
@@ -975,16 +1418,47 @@ private fun WarehouseFloorMapCanvas(
                         zoomScale = zoomScale,
                         panOffset = panOffset,
                     )
-                    val nearest = stopsToDraw.minByOrNull { stop ->
-                        val center = layout.cellCenter(stop.point)
-                        hypot((tapOffset.x - center.x).toDouble(), (tapOffset.y - center.y).toDouble())
-                    }
-                    if (nearest != null) {
-                        val center = layout.cellCenter(nearest.point)
-                        val dist = hypot((tapOffset.x - center.x).toDouble(), (tapOffset.y - center.y).toDouble())
-                        if (dist <= layout.cellSize * 1.9f) {
-                            onStopTapped(nearest.stopNumber)
+                    if (stopsToDraw.isNotEmpty()) {
+                        val nearest = stopsToDraw.minByOrNull { stop ->
+                            val center = layout.cellCenter(stop.point)
+                            hypot((tapOffset.x - center.x).toDouble(), (tapOffset.y - center.y).toDouble())
                         }
+                        if (nearest != null) {
+                            val center = layout.cellCenter(nearest.point)
+                            val dist = hypot((tapOffset.x - center.x).toDouble(), (tapOffset.y - center.y).toDouble())
+                            if (dist <= layout.cellSize * 1.9f) {
+                                onStopTapped(nearest.stopNumber)
+                                return@detectTapGestures
+                            }
+                        }
+                    }
+
+                    val hitStart = floorLayout.startLocations.minByOrNull { start ->
+                        val center = layout.cellCenter(GridPoint(start.x, start.y))
+                        hypot((tapOffset.x - center.x).toDouble(), (tapOffset.y - center.y).toDouble())
+                    }?.takeIf { start ->
+                        val center = layout.cellCenter(GridPoint(start.x, start.y))
+                        hypot((tapOffset.x - center.x).toDouble(), (tapOffset.y - center.y).toDouble()) <= layout.cellSize * 1.4f
+                    }
+                    if (hitStart != null) {
+                        onSavedStartTapped(hitStart)
+                        return@detectTapGestures
+                    }
+
+                    val gx = ((tapOffset.x - layout.originX) / layout.cellSize).toInt()
+                    val gy = ((tapOffset.y - layout.originY) / layout.cellSize).toInt()
+                    if (gx in 1..(floorLayout.gridWidth - 2) && gy in 1..(floorLayout.gridHeight - 2)) {
+                        val hitZone = floorLayout.zones.lastOrNull { zone ->
+                            zone.kind != ZoneKind.WALL &&
+                                gx in zone.xStart..zone.xEnd &&
+                                gy in zone.yStart..zone.yEnd
+                        }
+                        val walkable = if (hitZone != null) {
+                            WarehouseFloorplan.zoneWalkablePoint(floorLayout, hitZone)
+                        } else {
+                            WarehouseFloorplan.nearestWalkable(floorLayout, GridPoint(gx, gy))
+                        }
+                        onFloorCellTapped(walkable, hitZone?.id)
                     }
                 }
             },
@@ -1088,15 +1562,20 @@ private fun WarehouseFloorMapCanvas(
                     if (block.kind == ZoneKind.WALL) 2.dp.toPx() else 4.dp.toPx(),
                 ),
             )
+            val isSelectedZone = block.id == selectedFloorZoneId
             drawRoundRect(
-                color = rackStrokeColor.copy(alpha = 0.45f),
+                color = if (isSelectedZone) ReturnEmerald else rackStrokeColor.copy(alpha = 0.45f),
                 topLeft = Offset(left, top),
                 size = Size(width, height),
                 cornerRadius = CornerRadius(
                     if (block.kind == ZoneKind.WALL) 2.dp.toPx() else 4.dp.toPx(),
                     if (block.kind == ZoneKind.WALL) 2.dp.toPx() else 4.dp.toPx(),
                 ),
-                style = Stroke(width = 1.2f),
+                style = if (isSelectedZone) {
+                    Stroke(width = 3f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 6f), 0f))
+                } else {
+                    Stroke(width = 1.2f)
+                },
             )
 
             // Highlight Top/Bottom OR Left/Right Endcap caps on Rack blocks
@@ -1198,53 +1677,169 @@ private fun WarehouseFloorMapCanvas(
             style = Stroke(width = 2.5f),
         )
 
-        // Draw Efficient Walkable Route Path Overlay
-        val activePath: List<GridPoint> = singleItemRoute?.path ?: cartRoutePlan.fullPath
-        if (activePath.size >= 2) {
-            val pathObj = Path().apply {
-                val first = layout.cellCenter(activePath.first())
-                moveTo(first.x, first.y)
-                for (i in 1 until activePath.size) {
-                    val pt = layout.cellCenter(activePath[i])
-                    lineTo(pt.x, pt.y)
+        // Draw Animated Multi-Lane Walkable Route Overlay with Forward Flow, Parallel Backtrack Lanes & Crossings
+        val totalLanes = routeGeometry.lanes.size
+        if (totalLanes > 0) {
+            val glowStrokeWidth = (layout.cellSize * 0.44f).coerceIn(5f, 13f)
+            val baseTrackWidth = (layout.cellSize * 0.22f).coerceIn(2.6f, 6.2f)
+            val flowDashWidth = (layout.cellSize * 0.18f).coerceIn(2.2f, 5.2f)
+            val dashOn = (layout.cellSize * 0.55f).coerceIn(8f, 18f)
+            val dashOff = (layout.cellSize * 0.38f).coerceIn(5f, 13f)
+            val dashCycle = dashOn + dashOff
+            val dashPhaseOffset = -flowPhase * dashCycle
+
+            val laneColors = routeGeometry.lanes.mapIndexed { idx, _ ->
+                Color(RoutePathGeometry.deriveLanePaletteArgb(baseRouteArgb, idx, totalLanes))
+            }
+
+            // Pass 1: Draw each parallel lane's glow halo, track underlay, forward flowing dashes & traveling directional chevrons
+            routeGeometry.lanes.forEachIndexed { idx, lane ->
+                if (lane.points.size < 2) return@forEachIndexed
+                val laneColor = laneColors[idx]
+                val pathObj = Path().apply {
+                    val p0 = layout.floatCenter(lane.points.first())
+                    moveTo(p0.x, p0.y)
+                    for (i in 1 until lane.points.size) {
+                        val pt = layout.floatCenter(lane.points[i])
+                        lineTo(pt.x, pt.y)
+                    }
+                }
+
+                // Soft under-glow halo
+                drawPath(
+                    path = pathObj,
+                    color = laneColor.copy(alpha = 0.22f),
+                    style = Stroke(
+                        width = glowStrokeWidth,
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round,
+                    ),
+                )
+
+                // Translucent base lane ribbon
+                drawPath(
+                    path = pathObj,
+                    color = laneColor.copy(alpha = 0.34f),
+                    style = Stroke(
+                        width = baseTrackWidth,
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round,
+                    ),
+                )
+
+                // Animated forward-flowing dash stream moving strictly in direction of travel
+                drawPath(
+                    path = pathObj,
+                    color = laneColor.copy(alpha = 0.96f),
+                    style = Stroke(
+                        width = flowDashWidth,
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round,
+                        pathEffect = PathEffect.dashPathEffect(
+                            intervals = floatArrayOf(dashOn, dashOff),
+                            phase = dashPhaseOffset,
+                        ),
+                    ),
+                )
+
+                // Animated directional energy pulses + chevrons gliding forward along arc length
+                val markerSpacingGrid = 1.9f
+                var distGrid = flowPhase * markerSpacingGrid
+                while (distGrid < lane.totalLengthGrid - 0.15f) {
+                    val sample = RoutePathGeometry.samplePointAndTangent(lane.points, distGrid)
+                    if (sample != null) {
+                        val centerPx = layout.floatCenter(sample.point)
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.92f),
+                            radius = (layout.cellSize * 0.11f).coerceIn(1.8f, 3.6f),
+                            center = centerPx,
+                        )
+                        drawChevronAtAngle(
+                            tip = centerPx,
+                            angleRad = sample.angleRadians.toDouble(),
+                            chevronSize = (layout.cellSize * 0.26f).coerceIn(4.2f, 8.5f),
+                            color = laneColor,
+                        )
+                    }
+                    distGrid += markerSpacingGrid
                 }
             }
 
-            // Soft glow under-stroke
-            drawPath(
-                path = pathObj,
-                color = WarehouseAmber.copy(alpha = 0.28f),
-                style = Stroke(
-                    width = (layout.cellSize * 0.55f).coerceIn(6f, 16f),
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round,
-                ),
-            )
-            // Crisp dashed directional center line
-            drawPath(
-                path = pathObj,
-                color = WarehouseAmber,
-                style = Stroke(
-                    width = (layout.cellSize * 0.24f).coerceIn(3f, 7f),
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 8f), 0f),
-                ),
-            )
+            // Pass 2: Draw clean crossing overpass bridges wherever two distinct legs intersect
+            routeGeometry.crossings.forEach { crossing ->
+                val centerPx = layout.floatCenter(crossing.point)
+                val upperColor = laneColors.getOrElse(crossing.upperLegIndex) { Color(baseRouteArgb) }
+                val bridgeHalfLen = (layout.cellSize * 0.42f).coerceIn(6f, 15f)
+                val dx = crossing.upperDirX * bridgeHalfLen
+                val dy = crossing.upperDirY * bridgeHalfLen
+                val bridgeStart = Offset(centerPx.x - dx, centerPx.y - dy)
+                val bridgeEnd = Offset(centerPx.x + dx, centerPx.y + dy)
 
-            // Draw directional chevrons every few segments
-            for (i in 1 until activePath.size step 4) {
-                val p1 = layout.cellCenter(activePath[i - 1])
-                val p2 = layout.cellCenter(activePath[i])
-                drawDirectionChevron(p1, p2, layout.cellSize * 0.28f, WarehouseAmber)
+                // Walkway-colored cutout bridge casing separating the lower leg from the upper overpass
+                drawLine(
+                    color = walkwayColor.copy(alpha = 0.96f),
+                    start = bridgeStart,
+                    end = bridgeEnd,
+                    strokeWidth = glowStrokeWidth * 1.15f,
+                    cap = StrokeCap.Round,
+                )
+                // Redraw upper crossing segment cleanly on top
+                drawLine(
+                    color = upperColor,
+                    start = bridgeStart,
+                    end = bridgeEnd,
+                    strokeWidth = baseTrackWidth,
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = Color.White.copy(alpha = 0.8f),
+                    start = Offset(centerPx.x - dx * 0.45f, centerPx.y - dy * 0.45f),
+                    end = Offset(centerPx.x + dx * 0.45f, centerPx.y + dy * 0.45f),
+                    strokeWidth = (flowDashWidth * 0.45f).coerceAtLeast(1.2f),
+                    cap = StrokeCap.Round,
+                )
             }
         }
 
-        // Draw active Route Origin Pin (either last returned item location or selected Start Zone)
+        // Subtle markers for saved floorplan start locations
+        floorLayout.startLocations.forEach { savedStart ->
+            val center = layout.cellCenter(GridPoint(savedStart.x, savedStart.y))
+            val markerR = (layout.cellSize * 0.36f).coerceIn(5f, 11f)
+            drawCircle(
+                color = ReturnEmerald.copy(alpha = 0.22f),
+                radius = markerR,
+                center = center,
+            )
+            drawCircle(
+                color = ReturnEmerald.copy(alpha = 0.72f),
+                radius = markerR,
+                center = center,
+                style = Stroke(width = 1.6f),
+            )
+        }
+
+        // Draw tapped floor selection ring if active
+        selectedFloorPoint?.let { tappedPt ->
+            val selCenter = layout.cellCenter(tappedPt)
+            val selR = (layout.cellSize * 0.65f).coerceIn(10f, 20f)
+            drawCircle(
+                color = ReturnEmerald.copy(alpha = 0.2f),
+                radius = selR * 1.2f,
+                center = selCenter,
+            )
+            drawCircle(
+                color = ReturnEmerald,
+                radius = selR,
+                center = selCenter,
+                style = Stroke(width = 2.4f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)),
+            )
+        }
+
+        // Draw active Route Origin Pin (either last returned item location or active Start Option)
         val startPoint = if (singleItemRoute == null && cartRoutePlan.stops.isNotEmpty()) {
             cartRoutePlan.currentOrigin
         } else {
-            WarehouseFloorplan.resolveStartPoint(floorLayout, startZone)
+            activeStartOption.point
         }
         val startCenter = layout.cellCenter(startPoint)
         val pinRadius = (layout.cellSize * 0.56f).coerceIn(9f, 18f)
@@ -1351,6 +1946,13 @@ private data class MapLayoutTransform(
             y = originY + (point.y + 0.5f) * cellSize,
         )
     }
+
+    fun floatCenter(point: com.example.routing.FloatPoint): Offset {
+        return Offset(
+            x = originX + point.x * cellSize,
+            y = originY + point.y * cellSize,
+        )
+    }
 }
 
 private fun computeMapTransform(
@@ -1394,23 +1996,21 @@ private fun DrawScope.drawCenteredLabel(
     )
 }
 
-private fun DrawScope.drawDirectionChevron(
-    from: Offset,
-    to: Offset,
+private fun DrawScope.drawChevronAtAngle(
+    tip: Offset,
+    angleRad: Double,
     chevronSize: Float,
     color: Color,
 ) {
-    val angle = atan2((to.y - from.y).toDouble(), (to.x - from.x).toDouble())
-    val mid = Offset((from.x + to.x) / 2f, (from.y + to.y) / 2f)
     val wingAngle = Math.toRadians(145.0)
     val p1 = Offset(
-        x = mid.x + (chevronSize * cos(angle + wingAngle)).toFloat(),
-        y = mid.y + (chevronSize * sin(angle + wingAngle)).toFloat(),
+        x = tip.x + (chevronSize * cos(angleRad + wingAngle)).toFloat(),
+        y = tip.y + (chevronSize * sin(angleRad + wingAngle)).toFloat(),
     )
     val p2 = Offset(
-        x = mid.x + (chevronSize * cos(angle - wingAngle)).toFloat(),
-        y = mid.y + (chevronSize * sin(angle - wingAngle)).toFloat(),
+        x = tip.x + (chevronSize * cos(angleRad - wingAngle)).toFloat(),
+        y = tip.y + (chevronSize * sin(angleRad - wingAngle)).toFloat(),
     )
-    drawLine(color = color, start = p1, end = mid, strokeWidth = 2.6f, cap = StrokeCap.Round)
-    drawLine(color = color, start = p2, end = mid, strokeWidth = 2.6f, cap = StrokeCap.Round)
+    drawLine(color = color, start = p1, end = tip, strokeWidth = 2.6f, cap = StrokeCap.Round)
+    drawLine(color = color, start = p2, end = tip, strokeWidth = 2.6f, cap = StrokeCap.Round)
 }

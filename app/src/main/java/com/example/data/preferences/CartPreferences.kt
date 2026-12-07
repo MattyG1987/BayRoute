@@ -9,18 +9,20 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.local.DEFAULT_WAREHOUSE_MAP_ID
-import com.example.data.model.StartZone
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "bayroute_prefs")
 
+const val DEFAULT_ROUTE_FLOW_COLOR_HEX = "#E65100"
+
 data class CartUserSettings(
     val activeMapId: Long = DEFAULT_WAREHOUSE_MAP_ID,
     val continuousScanToCart: Boolean = true,
     val coldPriorityFirst: Boolean = true,
-    val startZone: StartZone = StartZone.FRONT_REGISTERS,
+    val selectedStartId: String = "",
     val highContrastDarkMode: Boolean? = null,
+    val routeFlowColorHex: String = DEFAULT_ROUTE_FLOW_COLOR_HEX,
 )
 
 class CartPreferences(private val context: Context) {
@@ -29,13 +31,12 @@ class CartPreferences(private val context: Context) {
         val ACTIVE_MAP_ID = longPreferencesKey("active_map_id")
         val CONTINUOUS_SCAN_TO_CART = booleanPreferencesKey("continuous_scan_to_cart")
         val COLD_PRIORITY_FIRST = booleanPreferencesKey("cold_priority_first")
-        val START_ZONE = stringPreferencesKey("start_zone")
+        val SELECTED_START_ID = stringPreferencesKey("selected_start_id")
         val DARK_MODE_OVERRIDE = stringPreferencesKey("dark_mode_override")
+        val ROUTE_FLOW_COLOR_HEX = stringPreferencesKey("route_flow_color_hex")
     }
 
     val settingsFlow: Flow<CartUserSettings> = context.dataStore.data.map { prefs ->
-        val zoneName = prefs[Keys.START_ZONE]
-        val zone = StartZone.entries.firstOrNull { it.name == zoneName } ?: StartZone.FRONT_REGISTERS
         val darkOverride = when (prefs[Keys.DARK_MODE_OVERRIDE]) {
             "dark" -> true
             "light" -> false
@@ -45,8 +46,9 @@ class CartPreferences(private val context: Context) {
             activeMapId = prefs[Keys.ACTIVE_MAP_ID] ?: DEFAULT_WAREHOUSE_MAP_ID,
             continuousScanToCart = prefs[Keys.CONTINUOUS_SCAN_TO_CART] ?: true,
             coldPriorityFirst = prefs[Keys.COLD_PRIORITY_FIRST] ?: true,
-            startZone = zone,
+            selectedStartId = prefs[Keys.SELECTED_START_ID] ?: "",
             highContrastDarkMode = darkOverride,
+            routeFlowColorHex = prefs[Keys.ROUTE_FLOW_COLOR_HEX] ?: DEFAULT_ROUTE_FLOW_COLOR_HEX,
         )
     }
 
@@ -62,8 +64,8 @@ class CartPreferences(private val context: Context) {
         context.dataStore.edit { it[Keys.COLD_PRIORITY_FIRST] = enabled }
     }
 
-    suspend fun setStartZone(zone: StartZone) {
-        context.dataStore.edit { it[Keys.START_ZONE] = zone.name }
+    suspend fun setSelectedStartId(startId: String) {
+        context.dataStore.edit { it[Keys.SELECTED_START_ID] = startId }
     }
 
     suspend fun setDarkModeOverride(dark: Boolean?) {
@@ -74,5 +76,9 @@ class CartPreferences(private val context: Context) {
                 null -> "system"
             }
         }
+    }
+
+    suspend fun setRouteFlowColorHex(hex: String) {
+        context.dataStore.edit { it[Keys.ROUTE_FLOW_COLOR_HEX] = hex.trim() }
     }
 }

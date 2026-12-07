@@ -53,6 +53,7 @@ enum class EditorTool(val label: String) {
     SELECT("Select / Edit"),
     ADD_ZONE("Draw Element"),
     ADD_AISLE("Aisle Label"),
+    ADD_START("Start Pin"),
     PIN_ITEM("Pin Item"),
 }
 
@@ -101,6 +102,7 @@ fun MapEditorCanvas(
     activeTool: EditorTool,
     selectedZoneId: String?,
     selectedAisleIndex: Int?,
+    selectedStartId: String?,
     selectedItemUpc: String?,
     drawZoneKind: ZoneKind,
     zoomScale: Float,
@@ -108,6 +110,7 @@ fun MapEditorCanvas(
     onTransform: (zoomDelta: Float, panDelta: Offset, canvasSize: IntSize) -> Unit,
     onTapCell: (GridPoint) -> Unit,
     onTapAisleIndex: (Int) -> Unit,
+    onTapStartId: (String) -> Unit,
     onDragDrawZone: (start: GridPoint, end: GridPoint) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -206,6 +209,18 @@ fun MapEditorCanvas(
                         zoomScale,
                         panOffset,
                     )
+
+                    if (activeTool == EditorTool.SELECT && layout.startLocations.isNotEmpty()) {
+                        val hitStart = layout.startLocations.firstOrNull { start ->
+                            val cx = tr.originX + (start.x + 0.5f) * tr.cellSize
+                            val cy = tr.originY + (start.y + 0.5f) * tr.cellSize
+                            hypot((tapOffset.x - cx).toDouble(), (tapOffset.y - cy).toDouble()) <= tr.cellSize * 0.95f
+                        }
+                        if (hitStart != null) {
+                            onTapStartId(hitStart.id)
+                            return@detectTapGestures
+                        }
+                    }
 
                     if (activeTool == EditorTool.SELECT && layout.aisleAnchors.isNotEmpty()) {
                         val hitAisleIdx = layout.aisleAnchors.indexOfFirst { anchor ->
@@ -423,6 +438,43 @@ fun MapEditorCanvas(
                     fontWeight = FontWeight.Bold,
                     fontSize = (tr.cellSize * 0.44f).coerceIn(7.5f, 12f).sp,
                     color = if (isSelected) WarehouseAmber else labelInk.copy(alpha = 0.88f),
+                ),
+            )
+        }
+
+        // Draw Saved Start Location Pins
+        val startPinRadius = (tr.cellSize * 0.52f).coerceIn(7f, 16f)
+        layout.startLocations.forEach { start ->
+            val center = tr.cellCenter(start.x, start.y)
+            val isSelected = start.id == selectedStartId
+            val isDefault = layout.defaultStartLocationId == start.id
+            if (isSelected) {
+                drawCircle(
+                    color = WarehouseAmber.copy(alpha = 0.28f),
+                    radius = startPinRadius * 1.45f,
+                    center = center,
+                )
+            }
+            drawCircle(
+                color = ReturnEmerald,
+                radius = startPinRadius,
+                center = center,
+            )
+            drawCircle(
+                color = if (isSelected) WarehouseAmber else Color.White,
+                radius = startPinRadius,
+                center = center,
+                style = Stroke(width = if (isSelected) 3f else 2f),
+            )
+            drawCenteredEditorText(
+                textMeasurer = textMeasurer,
+                text = if (isDefault) "S★" else "S",
+                center = center,
+                style = TextStyle(
+                    fontFamily = SpaceGroteskFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = (startPinRadius * 0.85f).coerceIn(7f, 12f).sp,
+                    color = Color.White,
                 ),
             )
         }

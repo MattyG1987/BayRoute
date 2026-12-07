@@ -10,6 +10,7 @@ import com.example.data.local.WarehouseItemEntity
 import com.example.data.local.WarehouseSeedLoader
 import com.example.data.model.ElementOrientation
 import com.example.data.model.FloorDepartmentDefinition
+import com.example.data.model.FloorStartLocation
 import com.example.data.model.PositionType
 import com.example.data.preferences.CartPreferences
 import com.example.routing.FloorZoneTypeDefinition
@@ -97,6 +98,16 @@ class MultiMapDatabaseRobolectricTest {
                     baseKind = ZoneKind.CHECKOUT,
                     defaultLabel = "STAGE",
                     blocksPath = false,
+                ),
+            ),
+            defaultStartLocationId = "start_east_desk",
+            startLocations = listOf(
+                FloorStartLocation(
+                    id = "start_east_desk",
+                    label = "East Staging Gate",
+                    x = 18,
+                    y = 12,
+                    linkedDepartmentId = "custom_bev",
                 ),
             ),
         )
@@ -187,5 +198,29 @@ class MultiMapDatabaseRobolectricTest {
             "Item should snap to a nearby walkable cell when its previous pin is covered by a wall",
             WarehouseFloorplan.isWalkable(layoutWithRackOverItem, relocated.gridX, relocated.gridY),
         )
+
+        // Verify start locations & XML round-trip through repository
+        val exportedXml = repository.buildWarehouseXml(
+            mapId = map2Id,
+            includeFloorplan = true,
+            includeCatalog = true,
+        )!!
+        val parsedBundle = com.example.data.WarehouseXmlCodec.parseFromXml(exportedXml)
+        assertEquals(listOf("East Staging Gate"), parsedBundle.layout!!.startLocations.map { it.label })
+        assertEquals("start_east_desk", parsedBundle.layout!!.defaultStartLocationId)
+
+        val importedMapId = repository.importXmlBundle(
+            bundle = parsedBundle,
+            createNewMap = true,
+            targetMapId = null,
+            customMapName = "Imported Eastside #305",
+            customStoreCode = "EXP-305",
+        )!!
+        val importedItem = repository.lookupBarcode(importedMapId, sharedUpc)
+        assertNotNull(importedItem)
+        assertEquals("Row East-1", importedItem!!.aisle)
+        val importedMapEntity = repository.allMaps.first().first { it.id == importedMapId }
+        val importedLayout = WarehouseFloorplan.decodeLayout(importedMapEntity.layoutJson)
+        assertEquals(listOf("East Staging Gate"), importedLayout.startLocations.map { it.label })
     }
 }

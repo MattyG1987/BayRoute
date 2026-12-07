@@ -77,6 +77,14 @@
       { "id": "hardlines_auto", "displayName": "Hardware, Auto & Tools", "shortCode": "AUTO", "defaultAisleHint": "Aisle 10-11", "isPerishableDefault": false },
       { "id": "electronics", "displayName": "Electronics & Office", "shortCode": "ELEC", "defaultAisleHint": "Aisle 12", "isPerishableDefault": false },
       { "id": "seasonal_patio", "displayName": "Seasonal & Action Alley", "shortCode": "SEAS", "defaultAisleHint": "Aisle 6 / Center Alley", "isPerishableDefault": false }
+    ],
+    "defaultStartLocationId": "start_registers",
+    "startLocations": [
+      { "id": "start_registers", "label": "Checkout Registers", "x": 11, "y": 28, "linkedZoneId": "checkout" },
+      { "id": "start_returns", "label": "Returns Desk", "x": 2, "y": 28, "linkedZoneId": "returns" },
+      { "id": "start_alley", "label": "Center Action Alley", "x": 12, "y": 15, "linkedZoneId": "pad_mid" },
+      { "id": "start_cooler", "label": "Cooler Staging", "x": 4, "y": 4, "linkedZoneId": "cooler", "linkedDepartmentId": "produce_cooler" },
+      { "id": "start_receiving", "label": "Back Receiving Bay", "x": 21, "y": 5 }
     ]
   },
   "items": [

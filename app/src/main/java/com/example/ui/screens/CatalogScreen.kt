@@ -74,6 +74,7 @@ import com.example.ui.components.ItemEditorBottomSheet
 import com.example.ui.components.ItemTagBadges
 import com.example.ui.components.ScannableBarcodeCard
 import com.example.ui.theme.MonoCodeStyle
+import com.example.ui.theme.rememberAdaptiveLayoutSpec
 
 @Composable
 fun CatalogScreen(
@@ -144,8 +145,13 @@ fun CatalogScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        val isExpanded = maxWidth >= 840.dp
-        val isMediumTablet = maxWidth >= 600.dp && !isExpanded
+        val adaptive = rememberAdaptiveLayoutSpec(
+            availableWidth = maxWidth,
+            availableHeight = maxHeight,
+        )
+        val isExpanded = adaptive.useExpandedMasterDetail
+        val isMediumGrid = !isExpanded && (adaptive.useStackedTabletPortrait || maxWidth >= 540.dp)
+        val useInlineHeader = isExpanded || adaptive.isCompactHeight
 
         Column(modifier = Modifier.fillMaxSize()) {
             // Search & Filters Header
@@ -156,25 +162,34 @@ fun CatalogScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                        .padding(
+                            horizontal = if (adaptive.isCompactHeight) 12.dp else 16.dp,
+                            vertical = if (adaptive.isCompactHeight) 6.dp else 12.dp,
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(if (adaptive.isCompactHeight) 6.dp else 10.dp),
                 ) {
-                    if (isExpanded) {
+                    if (useInlineHeader) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(modifier = Modifier.weight(0.9f)) {
+                            Column(modifier = Modifier.weight(0.85f)) {
                                 Text(
                                     text = stringResource(R.string.catalog_title),
-                                    style = MaterialTheme.typography.titleLarge,
+                                    style = if (adaptive.isCompactHeight) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
-                                Text(
-                                    text = "${items.size} of $totalCatalogCount warehouse SKUs indexed offline",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                if (!adaptive.isCompactHeight) {
+                                    Text(
+                                        text = "${items.size} of $totalCatalogCount warehouse SKUs indexed offline",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                             OutlinedTextField(
                                 value = searchQuery,
@@ -199,7 +214,7 @@ fun CatalogScreen(
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
-                                    .weight(1.4f)
+                                    .weight(1.45f)
                                     .testTag("catalog_search_input"),
                             )
                             OfflineDbBadge()
@@ -376,12 +391,12 @@ fun CatalogScreen(
                     Column(
                         modifier = Modifier
                             .weight(1f)
-                            .widthIn(min = 360.dp, max = 520.dp)
+                            .widthIn(min = if (adaptive.isTabletDevice) 360.dp else 300.dp, max = 520.dp)
                             .fillMaxHeight()
                             .verticalScroll(rememberScrollState())
-                            .padding(20.dp)
+                            .padding(if (adaptive.isCompactHeight) 14.dp else 20.dp)
                             .testTag("catalog_tablet_detail_pane"),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -414,10 +429,10 @@ fun CatalogScreen(
                         )
                     }
                 }
-            } else if (isMediumTablet) {
+            } else if (isMediumGrid) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 300.dp),
+                        columns = GridCells.Adaptive(minSize = if (adaptive.isTabletDevice) 300.dp else 250.dp),
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),

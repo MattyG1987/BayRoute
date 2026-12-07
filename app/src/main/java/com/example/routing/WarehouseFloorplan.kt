@@ -2,9 +2,9 @@ package com.example.routing
 
 import com.example.data.model.ElementOrientation
 import com.example.data.model.FloorDepartmentDefinition
+import com.example.data.model.FloorStartLocation
 import com.example.data.model.GridPoint
 import com.example.data.model.PositionType
-import com.example.data.model.StartZone
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.math.abs
@@ -91,8 +91,28 @@ data class WarehouseFloorLayout(
     val customZoneTypes: List<FloorZoneTypeDefinition> = emptyList(),
     val standardAisleTags: List<String> = emptyList(),
     val departments: List<FloorDepartmentDefinition> = emptyList(),
+    val startLocations: List<FloorStartLocation> = emptyList(),
+    val defaultStartLocationId: String? = null,
     val backgroundImagePath: String? = null,
     val backgroundOpacity: Float = 0.35f,
+)
+
+enum class StartOptionSource(val groupTitle: String) {
+    SELECTED_POSITION("Selected on Floorplan"),
+    SAVED_START("Saved Start Locations"),
+    DEPARTMENT("Departments"),
+    FLOOR_ELEMENT("Floorplan Elements"),
+    DEFAULT_FALLBACK("Floorplan Origin"),
+}
+
+data class ResolvedStartOption(
+    val id: String,
+    val label: String,
+    val detail: String,
+    val point: GridPoint,
+    val source: StartOptionSource,
+    val linkedZoneId: String? = null,
+    val linkedDepartmentId: String? = null,
 )
 
 enum class FloorplanSizePreset(
@@ -165,11 +185,18 @@ object WarehouseFloorplan {
                 y = a.y.coerceIn(1f, (h - 2).toFloat()),
             )
         }
+        val clampedStarts = layout.startLocations.map { s ->
+            s.copy(
+                x = s.x.coerceIn(1, (w - 2).coerceAtLeast(1)),
+                y = s.y.coerceIn(1, (h - 2).coerceAtLeast(1)),
+            )
+        }
         return layout.copy(
             gridWidth = w,
             gridHeight = h,
             zones = clampedZones,
             aisleAnchors = clampedAnchors,
+            startLocations = clampedStarts,
         )
     }
 
@@ -191,11 +218,18 @@ object WarehouseFloorplan {
                 y = (a.y * sy).coerceIn(1f, (h - 2).toFloat()),
             )
         }
+        val scaledStarts = source.startLocations.map { s ->
+            s.copy(
+                x = (s.x * sx).roundToInt().coerceIn(1, (w - 2).coerceAtLeast(1)),
+                y = (s.y * sy).roundToInt().coerceIn(1, (h - 2).coerceAtLeast(1)),
+            )
+        }
         return source.copy(
             gridWidth = w,
             gridHeight = h,
             zones = scaledZones,
             aisleAnchors = scaledAnchors,
+            startLocations = scaledStarts,
         )
     }
 
@@ -236,36 +270,209 @@ object WarehouseFloorplan {
         return GridPoint((layout.gridWidth / 2).coerceAtLeast(1), (layout.gridHeight / 2).coerceAtLeast(1))
     }
 
-    fun resolveStartPoint(layout: WarehouseFloorLayout, startZone: StartZone): GridPoint {
-        val zoneTarget = when (startZone) {
-            StartZone.FRONT_REGISTERS -> {
-                layout.zones.firstOrNull { it.kind == ZoneKind.CHECKOUT }?.let {
-                    GridPoint((it.xStart + it.xEnd) / 2, (it.yStart - 1).coerceAtLeast(1))
-                }
+    fun zoneWalkablePoint(layout: WarehouseFloorLayout, zone: WarehouseZoneBlock): GridPoint {
+        val midX = (zone.xStart + zone.xEnd) / 2
+        val midY = (zone.yStart + zone.yEnd) / 2
+        if (!zone.blocksPath) {
+            return nearestWalkable(layout, GridPoint(midX, midY))
+        }
+        val candidates = if (midY >= layout.gridHeight / 2) {
+            listOf(
+                GridPoint(midX, zone.yStart - 1),
+                GridPoint(midX, zone.yEnd + 1),
+                GridPoint(zone.xStart - 1, midY),
+                GridPoint(zone.xEnd + 1, midY),
+            )
+        } else {
+            listOf(
+                GridPoint(midX, zone.yEnd + 1),
+                GridPoint(midX, zone.yStart - 1),
+                GridPoint(zone.xStart - 1, midY),
+                GridPoint(zone.xEnd + 1, midY),
+            )
+        }
+        candidates.firstOrNull { isWalkable(layout, it.x, it.y) }?.let { return it }
+        return nearestWalkable(layout, GridPoint(midX, midY))
+    }
+
+    fun resolveStartOptions(
+        layout: WarehouseFloorLayout,
+        departments: List<FloorDepartmentDefinition> = layout.departments,
+        selectedFloorPoint: GridPoint? = null,
+        selectedZoneId: String? = null,
+    ): List<ResolvedStartOption> {
+        val options = ArrayList<ResolvedStartOption>()
+
+        // 1. Currently selected floorplan element or tapped floor position
+        val selectedZone = selectedZoneId?.let { id -> layout.zones.firstOrNull { it.id == id } }
+        if (selectedZone != null) {
+            val pt = zoneWalkablePoint(layout, selectedZone)
+            val zoneName = selectedZone.label.ifBlank { selectedZone.kind.displayName }
+            options += ResolvedStartOption(
+                id = "selected:zone:${selectedZone.id}",
+                label = "Selected: $zoneName",
+                detail = "${selectedZone.kind.displayName} • (${pt.x}, ${pt.y})",
+                point = pt,
+                source = StartOptionSource.SELECTED_POSITION,
+                linkedZoneId = selectedZone.id,
+            )
+        } else if (selectedFloorPoint != null) {
+            val walkable = nearestWalkable(layout, selectedFloorPoint)
+            val nearbyAnchor = layout.aisleAnchors.firstOrNull { anchor ->
+                abs(anchor.x - selectedFloorPoint.x) <= 0.9f && abs(anchor.y - selectedFloorPoint.y) <= 0.9f
             }
-            StartZone.RETURNS_DESK -> {
-                layout.zones.firstOrNull { it.kind == ZoneKind.RETURNS_DESK }?.let {
-                    GridPoint((it.xStart + it.xEnd) / 2, (it.yStart - 1).coerceAtLeast(1))
-                }
+            val posLabel = if (nearbyAnchor != null) {
+                "Selected: ${nearbyAnchor.title.ifBlank { nearbyAnchor.code }} (${walkable.x}, ${walkable.y})"
+            } else {
+                "Selected Pos (${walkable.x}, ${walkable.y})"
             }
-            StartZone.CENTER_ACTION_ALLEY -> {
-                layout.zones.firstOrNull { it.kind == ZoneKind.ACTION_ALLEY_PAD }?.let {
-                    GridPoint(it.xStart, (it.yStart - 1).coerceAtLeast(1))
-                }
-            }
-            StartZone.COOLER_CORNER -> {
-                layout.zones.firstOrNull { it.kind == ZoneKind.COOLER }?.let {
-                    GridPoint((it.xStart + it.xEnd) / 2, (it.yEnd + 1).coerceAtMost(layout.gridHeight - 2))
-                }
-            }
-            StartZone.BACK_RECEIVING -> null
+            options += ResolvedStartOption(
+                id = "selected:pos:${walkable.x},${walkable.y}",
+                label = posLabel,
+                detail = "Tapped floorplan position (${walkable.x}, ${walkable.y})",
+                point = walkable,
+                source = StartOptionSource.SELECTED_POSITION,
+            )
         }
 
-        val fallback = GridPoint(
-            x = (startZone.relativeX * layout.gridWidth).roundToInt(),
-            y = (startZone.relativeY * layout.gridHeight).roundToInt(),
+        // 2. Saved editable start locations belonging to this floorplan
+        layout.startLocations.forEach { start ->
+            val walkable = nearestWalkable(layout, GridPoint(start.x, start.y))
+            val isDefault = layout.defaultStartLocationId == start.id
+            options += ResolvedStartOption(
+                id = "saved:${start.id}",
+                label = start.label,
+                detail = "${if (isDefault) "Default • " else ""}(${walkable.x}, ${walkable.y})",
+                point = walkable,
+                source = StartOptionSource.SAVED_START,
+                linkedZoneId = start.linkedZoneId,
+                linkedDepartmentId = start.linkedDepartmentId,
+            )
+        }
+
+        // 3. Synced custom departments from the floorplan & catalog
+        val mergedDepts = if (departments.isNotEmpty()) departments else layout.departments
+        mergedDepts.forEach { dept ->
+            val pt = suggestCoordinates(
+                layout = layout,
+                aisle = dept.defaultAisleHint,
+                positionType = PositionType.AISLE_SHELF,
+                departmentName = dept.displayName,
+            )
+            options += ResolvedStartOption(
+                id = "dept:${dept.id}",
+                label = dept.displayName,
+                detail = buildString {
+                    append(dept.shortCode)
+                    if (dept.defaultAisleHint.isNotBlank()) {
+                        append(" • ")
+                        append(dept.defaultAisleHint)
+                    }
+                    append(" (${pt.x}, ${pt.y})")
+                },
+                point = pt,
+                source = StartOptionSource.DEPARTMENT,
+                linkedDepartmentId = dept.id,
+            )
+        }
+
+        // 4. Synced floorplan elements (zones & racks except structural barriers)
+        layout.zones
+            .filter { it.kind != ZoneKind.WALL }
+            .forEach { zone ->
+                val pt = zoneWalkablePoint(layout, zone)
+                val zoneTitle = zone.label.ifBlank { zone.kind.displayName }
+                options += ResolvedStartOption(
+                    id = "zone:${zone.id}",
+                    label = zoneTitle,
+                    detail = buildString {
+                        append(zone.customTypeName ?: zone.kind.displayName)
+                        if (zone.subLabel.isNotBlank()) {
+                            append(" • ")
+                            append(zone.subLabel)
+                        }
+                        append(" (${pt.x}, ${pt.y})")
+                    },
+                    point = pt,
+                    source = StartOptionSource.FLOOR_ELEMENT,
+                    linkedZoneId = zone.id,
+                )
+            }
+
+        // 5. Fallback if floorplan has no start locations, departments, or zones yet
+        if (options.isEmpty()) {
+            val center = nearestWalkable(
+                layout,
+                GridPoint((layout.gridWidth / 2).coerceAtLeast(1), (layout.gridHeight / 2).coerceAtLeast(1)),
+            )
+            options += ResolvedStartOption(
+                id = "fallback:origin",
+                label = "Floorplan Center",
+                detail = "Default walkable origin (${center.x}, ${center.y})",
+                point = center,
+                source = StartOptionSource.DEFAULT_FALLBACK,
+            )
+        }
+
+        return options
+    }
+
+    fun resolveActiveStartOption(
+        layout: WarehouseFloorLayout,
+        selectedStartId: String?,
+        departments: List<FloorDepartmentDefinition> = layout.departments,
+        selectedFloorPoint: GridPoint? = null,
+        selectedZoneId: String? = null,
+    ): ResolvedStartOption {
+        val options = resolveStartOptions(
+            layout = layout,
+            departments = departments,
+            selectedFloorPoint = selectedFloorPoint,
+            selectedZoneId = selectedZoneId,
         )
-        return nearestWalkable(layout, zoneTarget ?: fallback)
+        if (!selectedStartId.isNullOrBlank()) {
+            options.firstOrNull { it.id == selectedStartId }?.let { return it }
+            if (selectedStartId.startsWith("selected:pos:")) {
+                val raw = selectedStartId.removePrefix("selected:pos:").split(",")
+                val px = raw.getOrNull(0)?.toIntOrNull()
+                val py = raw.getOrNull(1)?.toIntOrNull()
+                if (px != null && py != null) {
+                    val walkable = nearestWalkable(layout, GridPoint(px, py))
+                    return ResolvedStartOption(
+                        id = selectedStartId,
+                        label = "Selected Pos (${walkable.x}, ${walkable.y})",
+                        detail = "Custom floorplan position (${walkable.x}, ${walkable.y})",
+                        point = walkable,
+                        source = StartOptionSource.SELECTED_POSITION,
+                    )
+                }
+            }
+        }
+        layout.defaultStartLocationId?.let { defId ->
+            options.firstOrNull { it.id == "saved:$defId" }?.let { return it }
+        }
+        return options.firstOrNull { it.source == StartOptionSource.SAVED_START }
+            ?: options.firstOrNull { it.source == StartOptionSource.FLOOR_ELEMENT }
+            ?: options.firstOrNull { it.source == StartOptionSource.DEPARTMENT }
+            ?: options.first()
+    }
+
+    fun suggestLabelForCell(
+        layout: WarehouseFloorLayout,
+        point: GridPoint,
+        zoneId: String? = null,
+    ): String {
+        zoneId?.let { id ->
+            layout.zones.firstOrNull { it.id == id }?.let { zone ->
+                return zone.label.ifBlank { zone.kind.displayName }
+            }
+        }
+        layout.aisleAnchors.firstOrNull {
+            abs(it.x - point.x) <= 1.0f && abs(it.y - point.y) <= 1.0f
+        }?.let { anchor ->
+            return anchor.title.ifBlank { anchor.code }
+        }
+        return "Start (${point.x}, ${point.y})"
     }
 
     fun availableAislesFor(layout: WarehouseFloorLayout): List<String> {

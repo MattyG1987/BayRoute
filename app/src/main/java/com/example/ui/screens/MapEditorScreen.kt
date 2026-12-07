@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -40,14 +42,18 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CenterFocusStrong
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Label
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -87,10 +93,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.WarehouseXmlBundle
 import com.example.data.local.WarehouseItemEntity
 import com.example.data.local.WarehouseMapEntity
 import com.example.data.model.ElementOrientation
 import com.example.data.model.FloorDepartmentDefinition
+import com.example.data.model.FloorStartLocation
 import com.example.data.model.GridPoint
 import com.example.routing.AisleLabelAnchor
 import com.example.routing.FloorZoneTypeDefinition
@@ -99,7 +107,12 @@ import com.example.routing.WarehouseFloorLayout
 import com.example.routing.WarehouseFloorplan
 import com.example.routing.WarehouseZoneBlock
 import com.example.routing.ZoneKind
+import com.example.ui.components.XmlExportScope
+import com.example.ui.components.XmlExportScopeDialog
+import com.example.ui.components.XmlImportPreviewDialog
 import com.example.ui.theme.MonoCodeStyle
+import com.example.ui.theme.ReturnEmerald
+import com.example.ui.theme.rememberAdaptiveLayoutSpec
 import java.util.UUID
 import kotlin.math.max
 import kotlin.math.min
@@ -115,6 +128,17 @@ fun MapEditorScreen(
     onImportBackgroundImage: (mapId: Long, Uri, (String?) -> Unit) -> Unit,
     onAnalyzeBackgroundImage: (imagePath: String, gridW: Int, gridH: Int, sensitivity: Float, (FloorplanDetectionResult?) -> Unit) -> Unit,
     modifier: Modifier = Modifier,
+    onExportXmlToUri: (mapId: Long, Uri, WarehouseFloorLayout, XmlExportScope) -> Unit = { _, _, _, _ -> },
+    onParseXmlFromUri: (Uri, (WarehouseXmlBundle?, String?) -> Unit) -> Unit = { _, cb -> cb(null, null) },
+    onApplyImportedXml: (
+        bundle: WarehouseXmlBundle,
+        createNewMap: Boolean,
+        targetMapId: Long?,
+        mapName: String,
+        storeCode: String,
+        applyFloorplan: Boolean,
+        applyCatalog: Boolean,
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
 ) {
     var draftLayout by remember(warehouseMap?.id, initialLayout) { mutableStateOf(initialLayout) }
     val undoStack = remember(warehouseMap?.id) { mutableStateListOf<WarehouseFloorLayout>() }
@@ -126,6 +150,7 @@ fun MapEditorScreen(
 
     var selectedZoneId by remember { mutableStateOf<String?>(null) }
     var selectedAisleIndex by remember { mutableStateOf<Int?>(null) }
+    var selectedStartId by remember { mutableStateOf<String?>(null) }
     var selectedPinItemUpc by remember(catalogItems) {
         mutableStateOf(catalogItems.firstOrNull()?.upc)
     }
@@ -137,6 +162,32 @@ fun MapEditorScreen(
     var compactInspectorExpanded by remember { mutableStateOf(true) }
     var isAnalyzingImage by remember { mutableStateOf(false) }
     var lastDetectionSummary by remember { mutableStateOf<String?>(null) }
+    val rootAdaptive = rememberAdaptiveLayoutSpec()
+
+    var showExportScopeDialog by remember { mutableStateOf(false) }
+    var pendingExportScope by remember { mutableStateOf(XmlExportScope.BOTH) }
+    var pendingImportBundle by remember { mutableStateOf<WarehouseXmlBundle?>(null) }
+
+    val exportXmlLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/xml"),
+    ) { uri ->
+        val mapId = warehouseMap?.id
+        if (uri != null && mapId != null) {
+            onExportXmlToUri(mapId, uri, draftLayout, pendingExportScope)
+        }
+    }
+
+    val importXmlLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            onParseXmlFromUri(uri) { bundle, _ ->
+                if (bundle != null) {
+                    pendingImportBundle = bundle
+                }
+            }
+        }
+    }
 
     fun pushLayoutChange(nextLayout: WarehouseFloorLayout) {
         undoStack.add(draftLayout)
@@ -149,6 +200,7 @@ fun MapEditorScreen(
             draftLayout = undoStack.removeAt(undoStack.lastIndex)
             if (draftLayout.zones.none { it.id == selectedZoneId }) selectedZoneId = null
             if ((selectedAisleIndex ?: -1) >= draftLayout.aisleAnchors.size) selectedAisleIndex = null
+            if (draftLayout.startLocations.none { it.id == selectedStartId }) selectedStartId = null
         }
     }
 
@@ -180,6 +232,7 @@ fun MapEditorScreen(
                 }
                 selectedZoneId = hitZone?.id
                 selectedAisleIndex = null
+                selectedStartId = null
                 if (hitZone != null) compactInspectorExpanded = true
             }
 
@@ -200,6 +253,7 @@ fun MapEditorScreen(
                 pushLayoutChange(draftLayout.copy(zones = draftLayout.zones + newZone))
                 selectedZoneId = newZone.id
                 selectedAisleIndex = null
+                selectedStartId = null
             }
 
             EditorTool.ADD_AISLE -> {
@@ -222,6 +276,42 @@ fun MapEditorScreen(
                 pushLayoutChange(updated)
                 selectedAisleIndex = updated.aisleAnchors.lastIndex
                 selectedZoneId = null
+                selectedStartId = null
+                activeTool = EditorTool.SELECT
+                compactInspectorExpanded = true
+            }
+
+            EditorTool.ADD_START -> {
+                val hitZone = draftLayout.zones.lastOrNull { z ->
+                    cell.x in z.xStart..z.xEnd && cell.y in z.yStart..z.yEnd
+                }
+                val walkable = if (hitZone != null) {
+                    WarehouseFloorplan.zoneWalkablePoint(draftLayout, hitZone)
+                } else {
+                    WarehouseFloorplan.nearestWalkable(draftLayout, cell)
+                }
+                val label = if (hitZone != null) {
+                    hitZone.label.ifBlank { hitZone.kind.displayName }
+                } else {
+                    "Start #${draftLayout.startLocations.size + 1}"
+                }
+                val newStart = FloorStartLocation(
+                    id = "start_${UUID.randomUUID().toString().take(8)}",
+                    label = label,
+                    x = walkable.x,
+                    y = walkable.y,
+                    linkedZoneId = hitZone?.id,
+                )
+                val nextDefault = draftLayout.defaultStartLocationId ?: newStart.id
+                pushLayoutChange(
+                    draftLayout.copy(
+                        startLocations = draftLayout.startLocations + newStart,
+                        defaultStartLocationId = nextDefault,
+                    ),
+                )
+                selectedStartId = newStart.id
+                selectedZoneId = null
+                selectedAisleIndex = null
                 activeTool = EditorTool.SELECT
                 compactInspectorExpanded = true
             }
@@ -244,10 +334,12 @@ fun MapEditorScreen(
         pushLayoutChange(draftLayout.copy(zones = draftLayout.zones + newZone))
         selectedZoneId = newZone.id
         selectedAisleIndex = null
+        selectedStartId = null
     }
 
     val selectedZone = draftLayout.zones.firstOrNull { it.id == selectedZoneId }
     val selectedAisle = selectedAisleIndex?.let { draftLayout.aisleAnchors.getOrNull(it) }
+    val selectedStart = draftLayout.startLocations.firstOrNull { it.id == selectedStartId }
     val selectedItem = catalogItems.firstOrNull { it.upc == selectedPinItemUpc }
 
     Column(
@@ -264,7 +356,10 @@ fun MapEditorScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                    .padding(
+                        horizontal = if (rootAdaptive.isCompactHeight) 6.dp else 6.dp,
+                        vertical = if (rootAdaptive.isCompactHeight) 2.dp else 6.dp,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -343,16 +438,20 @@ fun MapEditorScreen(
             }
         }
 
-        // Main Editor Body (Side-by-Side Supporting Pane on Tablets >= 600dp, Stacked on Phones)
+        // Main Editor Body (Side-by-Side Supporting Pane in Landscape / Expanded Tablets, Stacked on Portrait Phones & Portrait Tablets)
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
         ) {
-            val isTablet = maxWidth >= 600.dp
-            val inspectorWidth = if (maxWidth >= 900.dp) 390.dp else 330.dp
+            val adaptive = rememberAdaptiveLayoutSpec(
+                availableWidth = maxWidth,
+                availableHeight = maxHeight,
+            )
+            val isSideBySide = adaptive.useSideBySidePanes
+            val inspectorWidth = adaptive.inspectorPaneWidth
 
-            if (isTablet) {
+            if (isSideBySide) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     Box(
                         modifier = Modifier
@@ -366,6 +465,7 @@ fun MapEditorScreen(
                             activeTool = activeTool,
                             selectedZoneId = selectedZoneId,
                             selectedAisleIndex = selectedAisleIndex,
+                            selectedStartId = selectedStartId,
                             selectedItemUpc = selectedPinItemUpc,
                             drawZoneKind = activeCustomPreset?.baseKind ?: drawZoneKind,
                             zoomScale = zoomScale,
@@ -388,6 +488,12 @@ fun MapEditorScreen(
                             onTapAisleIndex = { idx ->
                                 selectedAisleIndex = idx
                                 selectedZoneId = null
+                                selectedStartId = null
+                            },
+                            onTapStartId = { sId ->
+                                selectedStartId = sId
+                                selectedZoneId = null
+                                selectedAisleIndex = null
                             },
                             onDragDrawZone = ::handleDragDrawZone,
                             modifier = Modifier
@@ -422,8 +528,8 @@ fun MapEditorScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState())
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                                .padding(if (adaptive.isCompactHeight) 10.dp else 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (adaptive.isCompactHeight) 8.dp else 12.dp),
                         ) {
                             EditorToolSelector(
                                 activeTool = activeTool,
@@ -432,6 +538,10 @@ fun MapEditorScreen(
                             QuickEditorActionsRow(
                                 onOpenMapData = { showMapDataDialog = true },
                                 onOpenGridAndImage = { showGridConfigDialog = true },
+                                onExportXml = { showExportScopeDialog = true },
+                                onImportXml = {
+                                    importXmlLauncher.launch(arrayOf("text/xml", "application/xml", "*/*"))
+                                },
                             )
                             HorizontalDivider()
                             EditorToolInspectorContent(
@@ -443,6 +553,7 @@ fun MapEditorScreen(
                                 selectedZone = selectedZone,
                                 selectedAisle = selectedAisle,
                                 selectedAisleIndex = selectedAisleIndex,
+                                selectedStart = selectedStart,
                                 catalogItems = catalogItems,
                                 selectedItem = selectedItem,
                                 onSelectDrawZoneKind = { kind ->
@@ -476,6 +587,24 @@ fun MapEditorScreen(
                                     pushLayoutChange(draftLayout.copy(zones = draftLayout.zones + copyZone))
                                     selectedZoneId = copyZone.id
                                 },
+                                onCreateStartFromZone = { zone ->
+                                    val pt = WarehouseFloorplan.zoneWalkablePoint(draftLayout, zone)
+                                    val startPin = FloorStartLocation(
+                                        id = "start_${UUID.randomUUID().toString().take(8)}",
+                                        label = zone.label.ifBlank { zone.kind.displayName },
+                                        x = pt.x,
+                                        y = pt.y,
+                                        linkedZoneId = zone.id,
+                                    )
+                                    pushLayoutChange(
+                                        draftLayout.copy(
+                                            startLocations = draftLayout.startLocations + startPin,
+                                            defaultStartLocationId = draftLayout.defaultStartLocationId ?: startPin.id,
+                                        ),
+                                    )
+                                    selectedStartId = startPin.id
+                                    selectedZoneId = null
+                                },
                                 onDeleteZone = { zoneId ->
                                     pushLayoutChange(
                                         draftLayout.copy(zones = draftLayout.zones.filterNot { it.id == zoneId }),
@@ -498,6 +627,30 @@ fun MapEditorScreen(
                                         ),
                                     )
                                     selectedAisleIndex = null
+                                },
+                                onUpdateStartLocation = { updatedStart ->
+                                    pushLayoutChange(
+                                        draftLayout.copy(
+                                            startLocations = draftLayout.startLocations.map {
+                                                if (it.id == updatedStart.id) updatedStart else it
+                                            },
+                                        ),
+                                    )
+                                },
+                                onSetDefaultStartLocation = { startId ->
+                                    pushLayoutChange(draftLayout.copy(defaultStartLocationId = startId))
+                                },
+                                onDeleteStartLocation = { startId ->
+                                    val nextList = draftLayout.startLocations.filterNot { it.id == startId }
+                                    val nextDef = if (draftLayout.defaultStartLocationId == startId) {
+                                        nextList.firstOrNull()?.id
+                                    } else {
+                                        draftLayout.defaultStartLocationId
+                                    }
+                                    pushLayoutChange(
+                                        draftLayout.copy(startLocations = nextList, defaultStartLocationId = nextDef),
+                                    )
+                                    selectedStartId = null
                                 },
                                 onSelectPinItem = { selectedPinItemUpc = it },
                             )
@@ -551,6 +704,7 @@ fun MapEditorScreen(
                             activeTool = activeTool,
                             selectedZoneId = selectedZoneId,
                             selectedAisleIndex = selectedAisleIndex,
+                            selectedStartId = selectedStartId,
                             selectedItemUpc = selectedPinItemUpc,
                             drawZoneKind = activeCustomPreset?.baseKind ?: drawZoneKind,
                             zoomScale = zoomScale,
@@ -573,6 +727,13 @@ fun MapEditorScreen(
                             onTapAisleIndex = { idx ->
                                 selectedAisleIndex = idx
                                 selectedZoneId = null
+                                selectedStartId = null
+                                compactInspectorExpanded = true
+                            },
+                            onTapStartId = { sId ->
+                                selectedStartId = sId
+                                selectedZoneId = null
+                                selectedAisleIndex = null
                                 compactInspectorExpanded = true
                             },
                             onDragDrawZone = ::handleDragDrawZone,
@@ -615,7 +776,8 @@ fun MapEditorScreen(
                                 val summaryText = when {
                                     selectedZone != null -> "Selected: ${selectedZone.label} (${selectedZone.widthCells}×${selectedZone.heightCells})"
                                     selectedAisle != null -> "Selected Aisle: ${selectedAisle.code}"
-                                    else -> "${activeTool.label} • ${draftLayout.zones.size} zones"
+                                    selectedStart != null -> "Start Pin: ${selectedStart.label} (${selectedStart.x}, ${selectedStart.y})"
+                                    else -> "${activeTool.label} • ${draftLayout.zones.size} zones • ${draftLayout.startLocations.size} starts"
                                 }
                                 Text(
                                     text = summaryText,
@@ -635,7 +797,7 @@ fun MapEditorScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .heightIn(max = 270.dp)
+                                        .heightIn(max = adaptive.compactInspectorMaxHeight)
                                         .verticalScroll(rememberScrollState())
                                         .padding(horizontal = 12.dp)
                                         .padding(bottom = 12.dp),
@@ -644,6 +806,10 @@ fun MapEditorScreen(
                                     QuickEditorActionsRow(
                                         onOpenMapData = { showMapDataDialog = true },
                                         onOpenGridAndImage = { showGridConfigDialog = true },
+                                        onExportXml = { showExportScopeDialog = true },
+                                        onImportXml = {
+                                            importXmlLauncher.launch(arrayOf("text/xml", "application/xml", "*/*"))
+                                        },
                                     )
                                     EditorToolInspectorContent(
                                         activeTool = activeTool,
@@ -654,6 +820,7 @@ fun MapEditorScreen(
                                         selectedZone = selectedZone,
                                         selectedAisle = selectedAisle,
                                         selectedAisleIndex = selectedAisleIndex,
+                                        selectedStart = selectedStart,
                                         catalogItems = catalogItems,
                                         selectedItem = selectedItem,
                                         onSelectDrawZoneKind = { kind ->
@@ -687,6 +854,24 @@ fun MapEditorScreen(
                                             pushLayoutChange(draftLayout.copy(zones = draftLayout.zones + copyZone))
                                             selectedZoneId = copyZone.id
                                         },
+                                        onCreateStartFromZone = { zone ->
+                                            val pt = WarehouseFloorplan.zoneWalkablePoint(draftLayout, zone)
+                                            val startPin = FloorStartLocation(
+                                                id = "start_${UUID.randomUUID().toString().take(8)}",
+                                                label = zone.label.ifBlank { zone.kind.displayName },
+                                                x = pt.x,
+                                                y = pt.y,
+                                                linkedZoneId = zone.id,
+                                            )
+                                            pushLayoutChange(
+                                                draftLayout.copy(
+                                                    startLocations = draftLayout.startLocations + startPin,
+                                                    defaultStartLocationId = draftLayout.defaultStartLocationId ?: startPin.id,
+                                                ),
+                                            )
+                                            selectedStartId = startPin.id
+                                            selectedZoneId = null
+                                        },
                                         onDeleteZone = { zoneId ->
                                             pushLayoutChange(
                                                 draftLayout.copy(zones = draftLayout.zones.filterNot { it.id == zoneId }),
@@ -709,6 +894,30 @@ fun MapEditorScreen(
                                                 ),
                                             )
                                             selectedAisleIndex = null
+                                        },
+                                        onUpdateStartLocation = { updatedStart ->
+                                            pushLayoutChange(
+                                                draftLayout.copy(
+                                                    startLocations = draftLayout.startLocations.map {
+                                                        if (it.id == updatedStart.id) updatedStart else it
+                                                    },
+                                                ),
+                                            )
+                                        },
+                                        onSetDefaultStartLocation = { startId ->
+                                            pushLayoutChange(draftLayout.copy(defaultStartLocationId = startId))
+                                        },
+                                        onDeleteStartLocation = { startId ->
+                                            val nextList = draftLayout.startLocations.filterNot { it.id == startId }
+                                            val nextDef = if (draftLayout.defaultStartLocationId == startId) {
+                                                nextList.firstOrNull()?.id
+                                            } else {
+                                                draftLayout.defaultStartLocationId
+                                            }
+                                            pushLayoutChange(
+                                                draftLayout.copy(startLocations = nextList, defaultStartLocationId = nextDef),
+                                            )
+                                            selectedStartId = null
                                         },
                                         onSelectPinItem = { selectedPinItemUpc = it },
                                     )
@@ -800,14 +1009,60 @@ fun MapEditorScreen(
         CustomMapDataDialog(
             layout = draftLayout,
             onDismiss = { showMapDataDialog = false },
-            onUpdateLayoutMetadata = { customZoneTypes: List<FloorZoneTypeDefinition>, aisleTags: List<String>, departments: List<FloorDepartmentDefinition> ->
+            onUpdateLayoutMetadata = { customZoneTypes, aisleTags, departments, startLocations, defaultStartId ->
                 pushLayoutChange(
                     draftLayout.copy(
                         customZoneTypes = customZoneTypes,
                         standardAisleTags = aisleTags,
                         departments = departments,
+                        startLocations = startLocations,
+                        defaultStartLocationId = defaultStartId,
                     ),
                 )
+            },
+        )
+    }
+
+    if (showExportScopeDialog) {
+        XmlExportScopeDialog(
+            mapName = warehouseMap?.name ?: "Warehouse",
+            storeCode = warehouseMap?.storeCode ?: "MAIN",
+            onDismiss = { showExportScopeDialog = false },
+            onConfirmScope = { scope ->
+                pendingExportScope = scope
+                showExportScopeDialog = false
+                val codeSlug = (warehouseMap?.storeCode ?: "warehouse")
+                    .lowercase()
+                    .replace(Regex("[^a-z0-9_-]"), "_")
+                val suffix = when (scope) {
+                    XmlExportScope.BOTH -> "full"
+                    XmlExportScope.FLOORPLAN_ONLY -> "floorplan"
+                    XmlExportScope.CATALOG_ONLY -> "catalog"
+                }
+                exportXmlLauncher.launch("${codeSlug}-${suffix}.xml")
+            },
+        )
+    }
+
+    pendingImportBundle?.let { bundle ->
+        XmlImportPreviewDialog(
+            bundle = bundle,
+            activeMapName = warehouseMap?.name ?: "Warehouse",
+            onDismiss = { pendingImportBundle = null },
+            onConfirmImport = { createNewMap, mapName, storeCode, applyFloorplan, applyCatalog ->
+                if (!createNewMap && applyFloorplan && bundle.hasFloorplan && bundle.layout != null) {
+                    pushLayoutChange(bundle.layout)
+                }
+                onApplyImportedXml(
+                    bundle,
+                    createNewMap,
+                    warehouseMap?.id,
+                    mapName,
+                    storeCode,
+                    applyFloorplan,
+                    applyCatalog,
+                )
+                pendingImportBundle = null
             },
         )
     }
@@ -817,32 +1072,63 @@ fun MapEditorScreen(
 private fun QuickEditorActionsRow(
     onOpenMapData: () -> Unit,
     onOpenGridAndImage: () -> Unit,
+    onExportXml: () -> Unit,
+    onImportXml: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        OutlinedButton(
-            onClick = onOpenGridAndImage,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-            modifier = Modifier
-                .weight(1f)
-                .testTag("quick_grid_image_button"),
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(Icons.Rounded.GridOn, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Size & Image", maxLines = 1)
+            OutlinedButton(
+                onClick = onOpenGridAndImage,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("quick_grid_image_button"),
+            ) {
+                Icon(Icons.Rounded.GridOn, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Size & Image", maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = onOpenMapData,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("quick_map_data_button"),
+            ) {
+                Icon(Icons.Rounded.Category, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Map Data", maxLines = 1)
+            }
         }
-        OutlinedButton(
-            onClick = onOpenMapData,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-            modifier = Modifier
-                .weight(1f)
-                .testTag("quick_map_data_button"),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(Icons.Rounded.Category, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Map Data", maxLines = 1)
+            OutlinedButton(
+                onClick = onExportXml,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("editor_export_xml_button"),
+            ) {
+                Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Export XML", maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = onImportXml,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("editor_import_xml_button"),
+            ) {
+                Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Import XML", maxLines = 1)
+            }
         }
     }
 }
@@ -923,6 +1209,7 @@ private fun EditorToolInspectorContent(
     selectedZone: WarehouseZoneBlock?,
     selectedAisle: AisleLabelAnchor?,
     selectedAisleIndex: Int?,
+    selectedStart: FloorStartLocation?,
     catalogItems: List<WarehouseItemEntity>,
     selectedItem: WarehouseItemEntity?,
     onSelectDrawZoneKind: (ZoneKind) -> Unit,
@@ -930,9 +1217,13 @@ private fun EditorToolInspectorContent(
     onSelectCustomPreset: (FloorZoneTypeDefinition) -> Unit,
     onUpdateZone: (WarehouseZoneBlock) -> Unit,
     onDuplicateZone: (WarehouseZoneBlock) -> Unit,
+    onCreateStartFromZone: (WarehouseZoneBlock) -> Unit,
     onDeleteZone: (String) -> Unit,
     onUpdateAisle: (Int, AisleLabelAnchor) -> Unit,
     onDeleteAisle: (Int) -> Unit,
+    onUpdateStartLocation: (FloorStartLocation) -> Unit,
+    onSetDefaultStartLocation: (String) -> Unit,
+    onDeleteStartLocation: (String) -> Unit,
     onSelectPinItem: (String) -> Unit,
 ) {
     when (activeTool) {
@@ -1021,6 +1312,14 @@ private fun EditorToolInspectorContent(
             )
         }
 
+        EditorTool.ADD_START -> {
+            Text(
+                text = "Tap any walkable cell or floorplan element to drop an editable start location pin. You can also manage all saved start locations in Map Data → Starts.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
         EditorTool.PIN_ITEM -> {
             var itemMenuExpanded by remember { mutableStateOf(false) }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1078,6 +1377,18 @@ private fun EditorToolInspectorContent(
 
         EditorTool.SELECT -> {
             when {
+                selectedStart != null -> {
+                    StartLocationInspectorCard(
+                        startLocation = selectedStart,
+                        isDefault = layout.defaultStartLocationId == selectedStart.id,
+                        gridWidth = layout.gridWidth,
+                        gridHeight = layout.gridHeight,
+                        onUpdate = onUpdateStartLocation,
+                        onSetDefault = { onSetDefaultStartLocation(selectedStart.id) },
+                        onDelete = { onDeleteStartLocation(selectedStart.id) },
+                    )
+                }
+
                 selectedZone != null -> {
                     ZoneInspectorCard(
                         zone = selectedZone,
@@ -1085,6 +1396,7 @@ private fun EditorToolInspectorContent(
                         gridHeight = layout.gridHeight,
                         onUpdate = onUpdateZone,
                         onDuplicate = { onDuplicateZone(selectedZone) },
+                        onCreateStartHere = { onCreateStartFromZone(selectedZone) },
                         onDelete = { onDeleteZone(selectedZone.id) },
                     )
                 }
@@ -1101,7 +1413,7 @@ private fun EditorToolInspectorContent(
 
                 else -> {
                     Text(
-                        text = "Tap any rack, wall, cooler, checkout zone, or aisle code on the floorplan to move, resize, rotate, color, or rename it.",
+                        text = "Tap any rack, wall, start pin, cooler, checkout zone, or aisle code on the floorplan to move, resize, rotate, color, or rename it.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1119,6 +1431,7 @@ private fun ZoneInspectorCard(
     gridHeight: Int,
     onUpdate: (WarehouseZoneBlock) -> Unit,
     onDuplicate: () -> Unit,
+    onCreateStartHere: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val widthCells = zone.widthCells
@@ -1443,6 +1756,19 @@ private fun ZoneInspectorCard(
                     }
                 }
             }
+
+            if (zone.kind != ZoneKind.WALL) {
+                FilledTonalButton(
+                    onClick = onCreateStartHere,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("zone_create_start_pin_button"),
+                ) {
+                    Icon(Icons.Rounded.MyLocation, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Create Start Pin Here")
+                }
+            }
         }
     }
 }
@@ -1521,6 +1847,120 @@ private fun AisleInspectorCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StartLocationInspectorCard(
+    startLocation: FloorStartLocation,
+    isDefault: Boolean,
+    gridWidth: Int,
+    gridHeight: Int,
+    onUpdate: (FloorStartLocation) -> Unit,
+    onSetDefault: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var labelDraft by remember(startLocation.id, startLocation.label) {
+        mutableStateOf(startLocation.label)
+    }
+
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "START PIN (${startLocation.x}, ${startLocation.y})" + if (isDefault) " • DEFAULT" else "",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = ReturnEmerald,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .testTag("editor_delete_start_button"),
+                ) {
+                    Icon(
+                        Icons.Rounded.DeleteOutline,
+                        contentDescription = "Delete start pin",
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = labelDraft,
+                onValueChange = {
+                    labelDraft = it
+                    onUpdate(startLocation.copy(label = it))
+                },
+                label = { Text("Start Location Name") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("start_pin_label_input"),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilledTonalIconButton(
+                    onClick = {
+                        if (startLocation.x > 1) onUpdate(startLocation.copy(x = startLocation.x - 1))
+                    },
+                    modifier = Modifier.weight(1f).heightIn(min = 42.dp),
+                ) {
+                    Icon(Icons.Rounded.ArrowLeft, contentDescription = "Move left")
+                }
+                FilledTonalIconButton(
+                    onClick = {
+                        if (startLocation.y > 1) onUpdate(startLocation.copy(y = startLocation.y - 1))
+                    },
+                    modifier = Modifier.weight(1f).heightIn(min = 42.dp),
+                ) {
+                    Icon(Icons.Rounded.ArrowUpward, contentDescription = "Move up")
+                }
+                FilledTonalIconButton(
+                    onClick = {
+                        if (startLocation.y < gridHeight - 2) onUpdate(startLocation.copy(y = startLocation.y + 1))
+                    },
+                    modifier = Modifier.weight(1f).heightIn(min = 42.dp),
+                ) {
+                    Icon(Icons.Rounded.ArrowDownward, contentDescription = "Move down")
+                }
+                FilledTonalIconButton(
+                    onClick = {
+                        if (startLocation.x < gridWidth - 2) onUpdate(startLocation.copy(x = startLocation.x + 1))
+                    },
+                    modifier = Modifier.weight(1f).heightIn(min = 42.dp),
+                ) {
+                    Icon(Icons.Rounded.ArrowRight, contentDescription = "Move right")
+                }
+            }
+
+            FilledTonalButton(
+                onClick = onSetDefault,
+                enabled = !isDefault,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("start_pin_set_default_button"),
+            ) {
+                Icon(Icons.Rounded.Star, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(if (isDefault) "Default Map Start Location" else "Set as Default Start Location")
+            }
+        }
+    }
+}
+
 private fun defaultSizeForZone(kind: ZoneKind, orientation: ElementOrientation): Pair<Int, Int> {
     val base = when (kind) {
         ZoneKind.RACK -> 2 to 6
@@ -1545,5 +1985,6 @@ private fun toolIcon(tool: EditorTool) = when (tool) {
     EditorTool.SELECT -> Icons.Rounded.TouchApp
     EditorTool.ADD_ZONE -> Icons.Rounded.AddBox
     EditorTool.ADD_AISLE -> Icons.Rounded.Label
+    EditorTool.ADD_START -> Icons.Rounded.MyLocation
     EditorTool.PIN_ITEM -> Icons.Rounded.PushPin
 }

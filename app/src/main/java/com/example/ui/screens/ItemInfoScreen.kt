@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,6 +52,7 @@ import com.example.ui.components.ItemLocationBanner
 import com.example.ui.components.ItemTagBadges
 import com.example.ui.components.ScannableBarcodeCard
 import com.example.ui.theme.MonoCodeStyle
+import com.example.ui.theme.rememberAdaptiveLayoutSpec
 
 @Composable
 fun ItemInfoScreen(
@@ -104,6 +106,7 @@ fun ItemInfoScreen(
     ) -> Unit)? = null,
 ) {
     var showEditSheet by remember { mutableStateOf(false) }
+    val rootAdaptive = rememberAdaptiveLayoutSpec()
 
     Column(
         modifier = modifier
@@ -119,7 +122,7 @@ fun ItemInfoScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 8.dp, vertical = if (rootAdaptive.isCompactHeight) 2.dp else 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -191,33 +194,45 @@ fun ItemInfoScreen(
                     .weight(1f)
                     .fillMaxWidth(),
             ) {
-                val isWide = maxWidth >= 600.dp
+                val adaptive = rememberAdaptiveLayoutSpec(
+                    availableWidth = maxWidth,
+                    availableHeight = maxHeight,
+                )
+                val isWide = adaptive.useSideBySidePanes || maxWidth >= 560.dp
                 if (isWide) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(20.dp),
+                            .padding(if (adaptive.isCompactHeight) 12.dp else 20.dp),
                         contentAlignment = Alignment.TopCenter,
                     ) {
                         Row(
                             modifier = Modifier
-                                .fillMaxWidth()
+                                .fillMaxSize()
                                 .widthIn(max = 1080.dp),
-                            horizontalArrangement = Arrangement.spacedBy(20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (adaptive.isCompactHeight) 14.dp else 20.dp),
                             verticalAlignment = Alignment.Top,
                         ) {
-                            // Left Column: Top Scannable POS Barcode Card
-                            ScannableBarcodeCard(
-                                rawCode = item.upc,
-                                itemName = item.name,
-                                modifier = Modifier.weight(1f),
-                            )
+                            // Left Column: Top Scannable POS Barcode Card (independently scrollable in compact landscape)
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .verticalScroll(rememberScrollState()),
+                            ) {
+                                ScannableBarcodeCard(
+                                    rawCode = item.upc,
+                                    itemName = item.name,
+                                )
+                            }
 
                             // Right Column: Product Info, Location & Actions
                             Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 ItemDetailsAndActionsSection(
                                     item = item,

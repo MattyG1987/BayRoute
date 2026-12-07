@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddBusiness
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
@@ -32,6 +36,7 @@ import androidx.compose.material.icons.rounded.EditLocationAlt
 import androidx.compose.material.icons.rounded.GridOn
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -65,6 +70,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.CatalogSeedOption
+import com.example.data.WarehouseXmlBundle
 import com.example.data.local.WarehouseMapEntity
 import com.example.routing.FloorplanSizePreset
 import com.example.routing.WarehouseFloorplan
@@ -93,11 +99,50 @@ fun WarehouseManagerSheet(
     onRenameMap: (mapId: Long, name: String, storeCode: String) -> Unit,
     onDuplicateMap: (WarehouseMapEntity) -> Unit,
     onDeleteMap: (Long) -> Unit,
+    onExportXmlToUri: (mapId: Long, Uri, XmlExportScope) -> Unit = { _, _, _ -> },
+    onParseXmlFromUri: (Uri, (WarehouseXmlBundle?, String?) -> Unit) -> Unit = { _, cb -> cb(null, null) },
+    onApplyImportedXml: (
+        bundle: WarehouseXmlBundle,
+        createNewMap: Boolean,
+        targetMapId: Long?,
+        mapName: String,
+        storeCode: String,
+        applyFloorplan: Boolean,
+        applyCatalog: Boolean,
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showCreateDialog by remember { mutableStateOf(false) }
     var renamingMap by remember { mutableStateOf<WarehouseMapEntity?>(null) }
     var deletingMap by remember { mutableStateOf<WarehouseMapEntity?>(null) }
+
+    var exportingMap by remember { mutableStateOf<WarehouseMapEntity?>(null) }
+    var pendingExportMapId by remember { mutableStateOf<Long?>(null) }
+    var pendingExportScope by remember { mutableStateOf(XmlExportScope.BOTH) }
+    var pendingImportBundle by remember { mutableStateOf<WarehouseXmlBundle?>(null) }
+
+    val exportXmlLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/xml"),
+    ) { uri ->
+        val mapId = pendingExportMapId
+        if (uri != null && mapId != null) {
+            onExportXmlToUri(mapId, uri, pendingExportScope)
+        }
+    }
+
+    val importXmlLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            onParseXmlFromUri(uri) { bundle, _ ->
+                if (bundle != null) {
+                    pendingImportBundle = bundle
+                }
+            }
+        }
+    }
+
+    val activeMapName = maps.firstOrNull { it.id == activeMapId }?.name ?: "Active Warehouse"
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -141,15 +186,32 @@ fun WarehouseManagerSheet(
                 }
             }
 
-            Button(
-                onClick = { showCreateDialog = true },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("create_warehouse_map_button"),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(Icons.Rounded.AddBusiness, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("New Warehouse Floor Map")
+                Button(
+                    onClick = { showCreateDialog = true },
+                    modifier = Modifier
+                        .weight(1.25f)
+                        .testTag("create_warehouse_map_button"),
+                ) {
+                    Icon(Icons.Rounded.AddBusiness, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("New Floor Map", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = {
+                        importXmlLauncher.launch(arrayOf("text/xml", "application/xml", "*/*"))
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("import_xml_map_button"),
+                ) {
+                    Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Import XML", maxLines = 1)
+                }
             }
 
             HorizontalDivider()
@@ -285,6 +347,15 @@ fun WarehouseManagerSheet(
                                 }
 
                                 IconButton(
+                                    onClick = { exportingMap = map },
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .testTag("export_xml_map_button_${map.id}"),
+                                ) {
+                                    Icon(Icons.Rounded.Code, contentDescription = "Export XML")
+                                }
+
+                                IconButton(
                                     onClick = { renamingMap = map },
                                     modifier = Modifier.size(40.dp),
                                 ) {
@@ -372,6 +443,47 @@ fun WarehouseManagerSheet(
                 TextButton(onClick = { deletingMap = null }) {
                     Text("Cancel")
                 }
+            },
+        )
+    }
+
+    exportingMap?.let { target ->
+        XmlExportScopeDialog(
+            mapName = target.name,
+            storeCode = target.storeCode,
+            onDismiss = { exportingMap = null },
+            onConfirmScope = { scope ->
+                pendingExportMapId = target.id
+                pendingExportScope = scope
+                exportingMap = null
+                val slug = target.storeCode.lowercase().replace(Regex("[^a-z0-9_-]"), "_")
+                val suffix = when (scope) {
+                    XmlExportScope.BOTH -> "full"
+                    XmlExportScope.FLOORPLAN_ONLY -> "floorplan"
+                    XmlExportScope.CATALOG_ONLY -> "catalog"
+                }
+                exportXmlLauncher.launch("${slug}-${suffix}.xml")
+            },
+        )
+    }
+
+    pendingImportBundle?.let { bundle ->
+        XmlImportPreviewDialog(
+            bundle = bundle,
+            activeMapName = activeMapName,
+            onDismiss = { pendingImportBundle = null },
+            onConfirmImport = { createNewMap, mapName, storeCode, applyFloorplan, applyCatalog ->
+                onApplyImportedXml(
+                    bundle,
+                    createNewMap,
+                    activeMapId,
+                    mapName,
+                    storeCode,
+                    applyFloorplan,
+                    applyCatalog,
+                )
+                pendingImportBundle = null
+                onDismiss()
             },
         )
     }

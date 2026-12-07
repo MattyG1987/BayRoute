@@ -3,7 +3,6 @@ package com.example.routing
 import com.example.data.local.CartReturnWithItem
 import com.example.data.local.WarehouseItemEntity
 import com.example.data.model.GridPoint
-import com.example.data.model.StartZone
 import java.util.PriorityQueue
 import kotlin.math.abs
 
@@ -17,7 +16,7 @@ data class RouteStop(
 )
 
 data class CartRoutePlan(
-    val startZone: StartZone,
+    val startOption: ResolvedStartOption,
     val currentOrigin: GridPoint,
     val resumedFromItemName: String?,
     val stops: List<RouteStop>,
@@ -27,7 +26,7 @@ data class CartRoutePlan(
 )
 
 data class SingleItemRoute(
-    val startZone: StartZone,
+    val startOption: ResolvedStartOption,
     val target: GridPoint,
     val path: List<GridPoint>,
     val totalSteps: Int,
@@ -121,14 +120,14 @@ object WarehousePathfinder {
 
     fun buildSingleItemRoute(
         layout: WarehouseFloorLayout,
-        startZone: StartZone,
+        startOption: ResolvedStartOption,
         item: WarehouseItemEntity,
     ): SingleItemRoute {
-        val start = WarehouseFloorplan.resolveStartPoint(layout, startZone)
+        val start = WarehouseFloorplan.nearestWalkable(layout, startOption.point)
         val target = WarehouseFloorplan.nearestWalkable(layout, GridPoint(item.gridX, item.gridY))
         val path = findShortestPath(layout, start, target)
         return SingleItemRoute(
-            startZone = startZone,
+            startOption = startOption,
             target = target,
             path = path,
             totalSteps = (path.size - 1).coerceAtLeast(0),
@@ -142,11 +141,11 @@ object WarehousePathfinder {
      *
      * If one or more items in the cart have already been marked returned, routing resumes
      * directly from the most recently returned item's location rather than restarting from
-     * the initial warehouse start zone.
+     * the initial warehouse start location.
      */
     fun buildOptimalCartRoute(
         layout: WarehouseFloorLayout,
-        startZone: StartZone,
+        startOption: ResolvedStartOption,
         cartItems: List<CartReturnWithItem>,
         coldPriorityFirst: Boolean = true,
     ): CartRoutePlan {
@@ -160,13 +159,13 @@ object WarehousePathfinder {
                 GridPoint(lastReturned.item.gridX, lastReturned.item.gridY),
             )
         } else {
-            WarehouseFloorplan.resolveStartPoint(layout, startZone)
+            WarehouseFloorplan.nearestWalkable(layout, startOption.point)
         }
 
         val pending = cartItems.filter { !it.cartEntry.isReturned }
         if (pending.isEmpty()) {
             return CartRoutePlan(
-                startZone = startZone,
+                startOption = startOption,
                 currentOrigin = startPoint,
                 resumedFromItemName = lastReturned?.item?.name,
                 stops = emptyList(),
@@ -237,7 +236,7 @@ object WarehousePathfinder {
         val estMinutes = ((walkSeconds + unloadSeconds) / 60.0).let { kotlin.math.ceil(it).toInt() }.coerceAtLeast(1)
 
         return CartRoutePlan(
-            startZone = startZone,
+            startOption = startOption,
             currentOrigin = startPoint,
             resumedFromItemName = lastReturned?.item?.name,
             stops = stops,

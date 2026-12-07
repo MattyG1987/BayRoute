@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -84,6 +86,7 @@ import com.example.ui.components.ManualUpcDialog
 import com.example.ui.theme.MonoCodeStyle
 import com.example.ui.theme.ReturnEmerald
 import com.example.ui.theme.ReturnEmeraldBgLight
+import com.example.ui.theme.rememberAdaptiveLayoutSpec
 
 @Composable
 fun ScanScreen(
@@ -160,48 +163,74 @@ fun ScanScreen(
     var showManualDialog by rememberSaveable { mutableStateOf(false) }
     var registerUnknownUpc by remember { mutableStateOf<String?>(null) }
     var editingMatchedItem by remember { mutableStateOf<WarehouseItemEntity?>(null) }
+    val rootAdaptive = rememberAdaptiveLayoutSpec()
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        // Top Mode Bar
+        // Top Mode Bar (compact single-row in short landscape, roomy stacked header otherwise)
         Surface(
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 2.dp,
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            if (rootAdaptive.isCompactHeight) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    Icon(
+                        imageVector = Icons.Rounded.QrCodeScanner,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.scan_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                    )
                     Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.QrCodeScanner,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
+                        FilterChip(
+                            selected = continuousScanToCart,
+                            onClick = { onToggleContinuousMode(true) },
+                            label = { Text(stringResource(R.string.scan_mode_cart)) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.AddShoppingCart,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            ),
+                            modifier = Modifier.testTag("mode_add_to_cart_chip"),
                         )
-                        Column {
-                            Text(
-                                text = stringResource(R.string.scan_title),
-                                style = MaterialTheme.typography.titleLarge,
-                            )
-                            Text(
-                                text = "Offline ML Kit • Zero network required",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                        FilterChip(
+                            selected = !continuousScanToCart,
+                            onClick = { onToggleContinuousMode(false) },
+                            label = { Text(stringResource(R.string.scan_mode_lookup)) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                            modifier = Modifier.testTag("mode_quick_lookup_chip"),
+                        )
                     }
                     FilledTonalButton(
                         onClick = onOpenCart,
@@ -210,65 +239,112 @@ fun ScanScreen(
                         Text("Cart ($cartCount)")
                     }
                 }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FilterChip(
-                        selected = continuousScanToCart,
-                        onClick = { onToggleContinuousMode(true) },
-                        label = { Text(stringResource(R.string.scan_mode_cart)) },
-                        leadingIcon = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             Icon(
-                                imageVector = Icons.Rounded.AddShoppingCart,
+                                imageVector = Icons.Rounded.QrCodeScanner,
                                 contentDescription = null,
-                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.primary,
                             )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        ),
-                        modifier = Modifier.testTag("mode_add_to_cart_chip"),
-                    )
-                    FilterChip(
-                        selected = !continuousScanToCart,
-                        onClick = { onToggleContinuousMode(false) },
-                        label = { Text(stringResource(R.string.scan_mode_lookup)) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        },
-                        modifier = Modifier.testTag("mode_quick_lookup_chip"),
-                    )
+                            Column {
+                                Text(
+                                    text = stringResource(R.string.scan_title),
+                                    style = MaterialTheme.typography.titleLarge,
+                                )
+                                Text(
+                                    text = "Offline ML Kit • Zero network required",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        FilledTonalButton(
+                            onClick = onOpenCart,
+                            modifier = Modifier.testTag("scan_cart_pill"),
+                        ) {
+                            Text("Cart ($cartCount)")
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FilterChip(
+                            selected = continuousScanToCart,
+                            onClick = { onToggleContinuousMode(true) },
+                            label = { Text(stringResource(R.string.scan_mode_cart)) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.AddShoppingCart,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            ),
+                            modifier = Modifier.testTag("mode_add_to_cart_chip"),
+                        )
+                        FilterChip(
+                            selected = !continuousScanToCart,
+                            onClick = { onToggleContinuousMode(false) },
+                            label = { Text(stringResource(R.string.scan_mode_lookup)) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                            modifier = Modifier.testTag("mode_quick_lookup_chip"),
+                        )
+                    }
                 }
             }
         }
 
-        // Adaptive Viewport: Two-Pane Supporting Panel on Tablets (>=600dp), Overlay on Phones
+        // Adaptive Viewport: Side-by-Side (Landscape phones & Tablets), Top-Bottom (Portrait Tablet), Overlay (Portrait Phone)
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
         ) {
-            val isTablet = maxWidth >= 600.dp
+            val adaptive = rememberAdaptiveLayoutSpec(
+                availableWidth = maxWidth,
+                availableHeight = maxHeight,
+            )
 
-            if (isTablet) {
+            if (adaptive.useSideBySidePanes) {
+                val pad = if (adaptive.isCompactHeight) 10.dp else 16.dp
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        .padding(pad),
+                    horizontalArrangement = Arrangement.spacedBy(pad),
                 ) {
                     // Left Pane: Camera Scanner
                     Box(
                         modifier = Modifier
-                            .weight(1.2f)
+                            .weight(if (adaptive.isTabletDevice) 1.2f else 1.05f)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(20.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainer),
@@ -288,8 +364,68 @@ fun ScanScreen(
                     Column(
                         modifier = Modifier
                             .weight(0.95f)
-                            .widthIn(min = 320.dp, max = 460.dp)
+                            .widthIn(min = if (adaptive.isTabletDevice) 310.dp else 230.dp, max = 460.dp)
                             .fillMaxHeight()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        when (scanResult) {
+                            is ScanResultState.Matched -> {
+                                ScannedMatchedCard(
+                                    state = scanResult,
+                                    onDismiss = onClearScanResult,
+                                    onAddToCart = { onAddToCart(scanResult.item) },
+                                    onRouteOnMap = { onRouteOnMap(scanResult.item) },
+                                    onOpenItemInfo = { onOpenItemInfo(scanResult.item) },
+                                    onEditLocation = { editingMatchedItem = scanResult.item },
+                                )
+                            }
+                            is ScanResultState.UnknownUpc -> {
+                                UnknownUpcCard(
+                                    upc = scanResult.upc,
+                                    onDismiss = onClearScanResult,
+                                    onRegister = { registerUnknownUpc = scanResult.upc },
+                                )
+                            }
+                            ScanResultState.Ready -> {
+                                TabletReadyScannerCard(
+                                    continuousScanToCart = continuousScanToCart,
+                                    sampleItems = sampleItems,
+                                    onOpenManualDialog = { showManualDialog = true },
+                                    onSampleScan = onBarcodeScanned,
+                                )
+                            }
+                        }
+                    }
+                }
+            } else if (adaptive.useStackedTabletPortrait) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(0.55f)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer),
+                    ) {
+                        ScannerCameraPane(
+                            hasCameraPermission = hasCameraPermission,
+                            torchEnabled = torchEnabled,
+                            isScanningActive = registerUnknownUpc == null && editingMatchedItem == null && !showManualDialog,
+                            onToggleTorch = { torchEnabled = !torchEnabled },
+                            onOpenManualDialog = { showManualDialog = true },
+                            onRequestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                            onBarcodeScanned = onBarcodeScanned,
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(0.45f)
+                            .fillMaxWidth()
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -340,6 +476,8 @@ fun ScanScreen(
                         enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
+                            .heightIn(max = (adaptive.availableHeightDp * 0.72f))
+                            .verticalScroll(rememberScrollState())
                             .padding(14.dp),
                     ) {
                         when (scanResult) {

@@ -31,17 +31,15 @@ enum class PositionType(val displayName: String) {
     PERIMETER_WALL("Perimeter Wall"),
 }
 
-enum class StartZone(
+@Serializable
+data class FloorStartLocation(
+    val id: String,
     val label: String,
-    val relativeX: Float,
-    val relativeY: Float,
-) {
-    FRONT_REGISTERS("Front Registers", 0.45f, 0.88f),
-    RETURNS_DESK("Returns Desk", 0.12f, 0.88f),
-    CENTER_ACTION_ALLEY("Center Action Alley", 0.50f, 0.50f),
-    COOLER_CORNER("Cooler / Back Left", 0.16f, 0.15f),
-    BACK_RECEIVING("Back Receiving", 0.82f, 0.16f),
-}
+    val x: Int,
+    val y: Int,
+    val linkedZoneId: String? = null,
+    val linkedDepartmentId: String? = null,
+)
 
 data class GridPoint(
     val x: Int,

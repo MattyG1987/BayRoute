@@ -5,10 +5,12 @@ import com.example.data.local.CartReturnWithItem
 import com.example.data.local.WarehouseSeedLoader
 import com.example.data.local.WarehouseTestSeedPayload
 import com.example.data.model.ElementOrientation
+import com.example.data.model.FloorDepartmentDefinition
+import com.example.data.model.FloorStartLocation
 import com.example.data.model.GridPoint
 import com.example.data.model.PositionType
-import com.example.data.model.StartZone
 import com.example.routing.FloorplanImageAnalyzer
+import com.example.routing.StartOptionSource
 import com.example.routing.WarehouseFloorplan
 import com.example.routing.WarehousePathfinder
 import com.example.routing.WarehouseZoneBlock
@@ -65,7 +67,11 @@ class WarehousePathfinderTest {
     @Test
     fun shortestPathFollowsWalkableAdjacentCells() {
         val seed = loadSeedPayload()
-        val start = WarehouseFloorplan.resolveStartPoint(seed.layout, StartZone.FRONT_REGISTERS)
+        val startOption = WarehouseFloorplan.resolveActiveStartOption(
+            layout = seed.layout,
+            selectedStartId = "saved:start_registers",
+        )
+        val start = startOption.point
         val freezerItem = seed.items.first { it.department.contains("Frozen", ignoreCase = true) }.toEntity()
         val goal = GridPoint(freezerItem.gridX, freezerItem.gridY)
 
@@ -107,9 +113,13 @@ class WarehousePathfinderTest {
             ),
         )
 
+        val startOption = WarehouseFloorplan.resolveActiveStartOption(
+            layout = seed.layout,
+            selectedStartId = null,
+        )
         val plan = WarehousePathfinder.buildOptimalCartRoute(
             layout = seed.layout,
-            startZone = StartZone.FRONT_REGISTERS,
+            startOption = startOption,
             cartItems = cartEntries,
             coldPriorityFirst = true,
         )
@@ -239,5 +249,73 @@ class WarehousePathfinderTest {
         assertEquals(1, result.horizontalRackCount)
         assertEquals(1, result.verticalRackCount)
         assertTrue(result.aisleAnchors.size >= 2)
+    }
+
+    @Test
+    fun startOptionsSyncWithSavedStartsDepartmentsFloorElementsAndSelections() {
+        val customRack = WarehouseZoneBlock(
+            id = "rack_custom",
+            label = "Bulk Coffee Rack",
+            subLabel = "Aisle C1",
+            xStart = 8,
+            yStart = 8,
+            xEnd = 14,
+            yEnd = 9,
+            kind = ZoneKind.RACK,
+            orientation = ElementOrientation.HORIZONTAL,
+        )
+        val wallBlock = WarehouseZoneBlock(
+            id = "wall_only",
+            label = "Exterior Wall",
+            subLabel = "",
+            xStart = 2,
+            yStart = 2,
+            xEnd = 6,
+            yEnd = 2,
+            kind = ZoneKind.WALL,
+        )
+        val customDept = FloorDepartmentDefinition(
+            id = "dept_bakery",
+            displayName = "Artisan Bakery",
+            shortCode = "BAKE",
+            defaultAisleHint = "Bulk Coffee Rack",
+            isPerishableDefault = true,
+        )
+        val savedStart = FloorStartLocation(
+            id = "start_dock",
+            label = "Loading Dock Door 3",
+            x = 18,
+            y = 16,
+        )
+        val layout = WarehouseFloorplan.createEmptyLayout(24, 20).copy(
+            zones = listOf(customRack, wallBlock),
+            departments = listOf(customDept),
+            startLocations = listOf(savedStart),
+            defaultStartLocationId = savedStart.id,
+        )
+
+        val options = WarehouseFloorplan.resolveStartOptions(
+            layout = layout,
+            departments = layout.departments,
+            selectedFloorPoint = GridPoint(10, 11),
+            selectedZoneId = customRack.id,
+        )
+
+        assertTrue(options.any { it.source == StartOptionSource.SELECTED_POSITION && it.label.contains("Bulk Coffee Rack") })
+        assertTrue(options.any { it.source == StartOptionSource.SAVED_START && it.label == "Loading Dock Door 3" })
+        assertTrue(options.any { it.source == StartOptionSource.DEPARTMENT && it.label.contains("Artisan Bakery") })
+        assertTrue(options.any { it.source == StartOptionSource.FLOOR_ELEMENT && it.label == "Bulk Coffee Rack" })
+        assertFalse(
+            "Structural walls should not appear as start location elements",
+            options.any { it.id == "zone:${wallBlock.id}" },
+        )
+
+        val defaultActive = WarehouseFloorplan.resolveActiveStartOption(
+            layout = layout,
+            selectedStartId = null,
+            departments = layout.departments,
+        )
+        assertEquals("saved:${savedStart.id}", defaultActive.id)
+        assertEquals(GridPoint(18, 16), defaultActive.point)
     }
 }

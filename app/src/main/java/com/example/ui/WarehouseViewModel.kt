@@ -6,23 +6,27 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.CatalogSeedOption
 import com.example.data.WarehouseRepository
+import com.example.data.WarehouseXmlBundle
 import com.example.data.local.CartReturnWithItem
 import com.example.data.local.DEFAULT_WAREHOUSE_MAP_ID
 import com.example.data.local.WarehouseDatabase
 import com.example.data.local.WarehouseItemEntity
 import com.example.data.local.WarehouseMapEntity
 import com.example.data.model.FloorDepartmentDefinition
+import com.example.data.model.FloorStartLocation
 import com.example.data.model.GridPoint
 import com.example.data.model.PositionType
-import com.example.data.model.StartZone
 import com.example.data.preferences.CartPreferences
 import com.example.data.preferences.CartUserSettings
 import com.example.routing.CartRoutePlan
 import com.example.routing.FloorplanDetectionResult
+import com.example.routing.ResolvedStartOption
 import com.example.routing.SingleItemRoute
+import com.example.routing.StartOptionSource
 import com.example.routing.WarehouseFloorLayout
 import com.example.routing.WarehouseFloorplan
 import com.example.routing.WarehousePathfinder
+import java.util.UUID
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -92,6 +96,12 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _selectedStopNumber = MutableStateFlow<Int?>(null)
     val selectedStopNumber: StateFlow<Int?> = _selectedStopNumber.asStateFlow()
+
+    private val _selectedFloorPoint = MutableStateFlow<GridPoint?>(null)
+    val selectedFloorPoint: StateFlow<GridPoint?> = _selectedFloorPoint.asStateFlow()
+
+    private val _selectedFloorZoneId = MutableStateFlow<String?>(null)
+    val selectedFloorZoneId: StateFlow<String?> = _selectedFloorZoneId.asStateFlow()
 
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
     val events = _events.asSharedFlow()
@@ -235,14 +245,61 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
         initialValue = emptyList(),
     )
 
+    val availableStartOptions: StateFlow<List<ResolvedStartOption>> = combine(
+        activeFloorLayout,
+        availableDepartments,
+        _selectedFloorPoint,
+        _selectedFloorZoneId,
+    ) { layout, departments, tappedPoint, tappedZoneId ->
+        WarehouseFloorplan.resolveStartOptions(
+            layout = layout,
+            departments = departments,
+            selectedFloorPoint = tappedPoint,
+            selectedZoneId = tappedZoneId,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    private val fallbackStartOption = ResolvedStartOption(
+        id = "fallback:origin",
+        label = "Floorplan Origin",
+        detail = "Walkable center",
+        point = GridPoint(1, 1),
+        source = StartOptionSource.DEFAULT_FALLBACK,
+    )
+
+    val activeStartOption: StateFlow<ResolvedStartOption> = combine(
+        activeFloorLayout,
+        availableDepartments,
+        userSettings,
+        _selectedFloorPoint,
+        _selectedFloorZoneId,
+    ) { layout, departments, settings, tappedPoint, tappedZoneId ->
+        WarehouseFloorplan.resolveActiveStartOption(
+            layout = layout,
+            selectedStartId = settings.selectedStartId,
+            departments = departments,
+            selectedFloorPoint = tappedPoint,
+            selectedZoneId = tappedZoneId,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = fallbackStartOption,
+    )
+
     val cartRoutePlan: StateFlow<CartRoutePlan> = combine(
         activeFloorLayout,
         cartItems,
+        activeStartOption,
         userSettings,
-    ) { layout, items, settings ->
+    ) { layout, items, startOption, settings ->
         WarehousePathfinder.buildOptimalCartRoute(
             layout = layout,
-            startZone = settings.startZone,
+            startOption = startOption,
             cartItems = items,
             coldPriorityFirst = settings.coldPriorityFirst,
         )
@@ -250,7 +307,7 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = CartRoutePlan(
-            startZone = StartZone.FRONT_REGISTERS,
+            startOption = fallbackStartOption,
             currentOrigin = GridPoint(1, 1),
             resumedFromItemName = null,
             stops = emptyList(),
@@ -263,12 +320,12 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
     val singleItemRoute: StateFlow<SingleItemRoute?> = combine(
         activeFloorLayout,
         _focusedMapItem,
-        userSettings,
-    ) { layout, item, settings ->
+        activeStartOption,
+    ) { layout, item, startOption ->
         item?.let {
             WarehousePathfinder.buildSingleItemRoute(
                 layout = layout,
-                startZone = settings.startZone,
+                startOption = startOption,
                 item = it,
             )
         }
@@ -281,9 +338,12 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
     fun switchActiveMap(mapId: Long) {
         viewModelScope.launch {
             repository.setActiveMapId(mapId)
+            repository.setSelectedStartId("")
             _scanResult.value = ScanResultState.Ready
             _focusedMapItem.value = null
             _selectedStopNumber.value = null
+            _selectedFloorPoint.value = null
+            _selectedFloorZoneId.value = null
             _searchQuery.value = ""
             _selectedDepartment.value = null
             val target = allMaps.value.firstOrNull { it.id == mapId }
@@ -606,11 +666,133 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { repository.setColdPriorityFirst(enabled) }
     }
 
-    fun setStartZone(zone: StartZone) {
-        viewModelScope.launch { repository.setStartZone(zone) }
+    fun selectStartOption(option: ResolvedStartOption) {
+        viewModelScope.launch {
+            repository.setSelectedStartId(option.id)
+        }
+    }
+
+    fun selectFloorPosition(point: GridPoint?, zoneId: String?) {
+        _selectedFloorPoint.value = point
+        _selectedFloorZoneId.value = zoneId
+    }
+
+    fun saveStartLocationToActiveMap(
+        label: String,
+        point: GridPoint,
+        linkedZoneId: String? = null,
+        setAsDefault: Boolean = true,
+    ) {
+        val currentMapId = activeMapId.value
+        val layout = activeFloorLayout.value
+        val cleanLabel = label.trim().ifEmpty { "Start (${point.x}, ${point.y})" }
+        val walkable = WarehouseFloorplan.nearestWalkable(layout, point)
+        val newStart = FloorStartLocation(
+            id = "start_${UUID.randomUUID().toString().take(8)}",
+            label = cleanLabel,
+            x = walkable.x,
+            y = walkable.y,
+            linkedZoneId = linkedZoneId,
+        )
+        val nextLayout = layout.copy(
+            startLocations = layout.startLocations + newStart,
+            defaultStartLocationId = if (setAsDefault) newStart.id else layout.defaultStartLocationId,
+        )
+        viewModelScope.launch {
+            repository.saveMapLayout(currentMapId, nextLayout)
+            repository.setSelectedStartId("saved:${newStart.id}")
+            _events.emit(UiEvent.ShowMessage("Saved start location: $cleanLabel"))
+        }
+    }
+
+    fun exportMapXmlToUri(
+        mapId: Long,
+        uri: Uri,
+        layoutOverride: WarehouseFloorLayout? = null,
+        includeFloorplan: Boolean = true,
+        includeCatalog: Boolean = true,
+    ) {
+        viewModelScope.launch {
+            val xml = repository.buildWarehouseXml(
+                mapId = mapId,
+                layoutOverride = layoutOverride,
+                includeFloorplan = includeFloorplan,
+                includeCatalog = includeCatalog,
+            )
+            if (xml == null) {
+                _events.emit(UiEvent.ShowMessage("Could not find warehouse map to export"))
+                return@launch
+            }
+            val saved = repository.writeXmlToUri(uri, xml)
+            if (saved) {
+                _events.emit(UiEvent.ShowMessage("Exported XML file successfully"))
+            } else {
+                _events.emit(UiEvent.ShowMessage("Failed to write XML file"))
+            }
+        }
+    }
+
+    fun parseXmlFromUri(
+        uri: Uri,
+        onResult: (WarehouseXmlBundle?, String?) -> Unit,
+    ) {
+        viewModelScope.launch {
+            val res = repository.readXmlFromUri(uri)
+            if (res.isSuccess) {
+                onResult(res.getOrNull(), null)
+            } else {
+                val err = res.exceptionOrNull()?.message ?: "Invalid XML format"
+                _events.emit(UiEvent.ShowMessage("XML read error: $err"))
+                onResult(null, err)
+            }
+        }
+    }
+
+    fun applyImportedXmlBundle(
+        bundle: WarehouseXmlBundle,
+        createNewMap: Boolean,
+        targetMapId: Long?,
+        customMapName: String? = null,
+        customStoreCode: String? = null,
+        applyFloorplan: Boolean = true,
+        applyCatalog: Boolean = true,
+        onCompleted: (Long?) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val resultId = repository.importXmlBundle(
+                bundle = bundle,
+                createNewMap = createNewMap,
+                targetMapId = targetMapId,
+                customMapName = customMapName,
+                customStoreCode = customStoreCode,
+                applyFloorplan = applyFloorplan,
+                applyCatalog = applyCatalog,
+            )
+            if (resultId != null) {
+                repository.setActiveMapId(resultId)
+                repository.setSelectedStartId("")
+                _selectedFloorPoint.value = null
+                _selectedFloorZoneId.value = null
+                _focusedMapItem.value = null
+                _selectedStopNumber.value = null
+                val msg = buildString {
+                    append(if (createNewMap) "Imported new warehouse" else "Updated warehouse from XML")
+                    if (applyFloorplan && bundle.hasFloorplan) append(" • floorplan")
+                    if (applyCatalog && bundle.hasCatalog) append(" • ${bundle.items.size} items")
+                }
+                _events.emit(UiEvent.ShowMessage(msg))
+            } else {
+                _events.emit(UiEvent.ShowMessage("XML import failed"))
+            }
+            onCompleted(resultId)
+        }
     }
 
     fun setDarkModeOverride(dark: Boolean?) {
         viewModelScope.launch { repository.setDarkModeOverride(dark) }
+    }
+
+    fun setRouteFlowColorHex(hex: String) {
+        viewModelScope.launch { repository.setRouteFlowColorHex(hex) }
     }
 }

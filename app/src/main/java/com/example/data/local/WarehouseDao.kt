@@ -87,6 +87,9 @@ interface WarehouseDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertItem(item: WarehouseItemEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAllItems(items: List<WarehouseItemEntity>)
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAllIgnore(items: List<WarehouseItemEntity>)
 

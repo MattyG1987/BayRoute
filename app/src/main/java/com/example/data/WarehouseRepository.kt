@@ -12,7 +12,6 @@ import com.example.data.local.WarehouseItemEntity
 import com.example.data.local.WarehouseMapEntity
 import com.example.data.local.WarehouseSeedLoader
 import com.example.data.model.GridPoint
-import com.example.data.model.StartZone
 import com.example.data.preferences.CartPreferences
 import com.example.data.preferences.CartUserSettings
 import com.example.routing.FloorplanDetectionResult
@@ -282,6 +281,110 @@ class WarehouseRepository(
         return fallbackId
     }
 
+    suspend fun buildWarehouseXml(
+        mapId: Long,
+        layoutOverride: WarehouseFloorLayout? = null,
+        includeFloorplan: Boolean = true,
+        includeCatalog: Boolean = true,
+    ): String? = withContext(Dispatchers.IO) {
+        val map = dao.getMapById(mapId) ?: return@withContext null
+        val layout = layoutOverride ?: WarehouseFloorplan.decodeLayout(map.layoutJson)
+        val items = if (includeCatalog) dao.getAllItemsForMap(mapId) else emptyList()
+        WarehouseXmlCodec.exportToXml(
+            mapName = map.name,
+            storeCode = map.storeCode,
+            layout = if (includeFloorplan) layout else null,
+            items = items,
+            includeFloorplan = includeFloorplan,
+            includeCatalog = includeCatalog,
+        )
+    }
+
+    suspend fun writeXmlToUri(uri: Uri, xmlContent: String): Boolean = withContext(Dispatchers.IO) {
+        val ctx = context ?: return@withContext false
+        runCatching {
+            ctx.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
+                writer.write(xmlContent)
+                writer.flush()
+            } != null
+        }.getOrDefault(false)
+    }
+
+    suspend fun readXmlFromUri(uri: Uri): Result<WarehouseXmlBundle> = withContext(Dispatchers.IO) {
+        val ctx = context ?: return@withContext Result.failure(IllegalStateException("Context unavailable"))
+        runCatching {
+            val xmlText = ctx.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+                reader.readText()
+            } ?: error("Unable to read selected XML file")
+            WarehouseXmlCodec.parseFromXml(xmlText)
+        }
+    }
+
+    suspend fun importXmlBundle(
+        bundle: WarehouseXmlBundle,
+        createNewMap: Boolean,
+        targetMapId: Long?,
+        customMapName: String? = null,
+        customStoreCode: String? = null,
+        applyFloorplan: Boolean = true,
+        applyCatalog: Boolean = true,
+    ): Long? {
+        val now = System.currentTimeMillis()
+        if (createNewMap || targetMapId == null) {
+            val layout = if (applyFloorplan && bundle.layout != null) {
+                bundle.layout
+            } else {
+                WarehouseFloorplan.blankLayout
+            }
+            val mapName = customMapName?.trim()?.takeIf { it.isNotEmpty() }
+                ?: bundle.mapName?.takeIf { it.isNotBlank() }
+                ?: "Imported Warehouse"
+            val storeCode = customStoreCode?.trim()?.takeIf { it.isNotEmpty() }
+                ?: bundle.storeCode?.takeIf { it.isNotBlank() }
+                ?: "XML-IMP"
+            val newId = dao.insertMap(
+                WarehouseMapEntity(
+                    name = mapName,
+                    storeCode = storeCode.uppercase(),
+                    gridWidth = layout.gridWidth,
+                    gridHeight = layout.gridHeight,
+                    layoutJson = WarehouseFloorplan.encodeLayout(layout),
+                    createdAt = now,
+                    updatedAt = now,
+                ),
+            )
+            if (applyCatalog && bundle.items.isNotEmpty()) {
+                val mappedItems = bundle.items.map { item ->
+                    val safe = WarehouseFloorplan.nearestWalkable(layout, GridPoint(item.gridX, item.gridY))
+                    item.copy(mapId = newId, gridX = safe.x, gridY = safe.y, updatedAt = now)
+                }
+                dao.upsertAllItems(mappedItems)
+            }
+            return newId
+        } else {
+            val currentMap = dao.getMapById(targetMapId) ?: return null
+            val currentLayout = WarehouseFloorplan.decodeLayout(currentMap.layoutJson)
+            val nextLayout = if (applyFloorplan && bundle.layout != null) {
+                bundle.layout.copy(
+                    backgroundImagePath = currentLayout.backgroundImagePath,
+                )
+            } else {
+                currentLayout
+            }
+            if (applyFloorplan && bundle.layout != null) {
+                saveMapLayout(targetMapId, nextLayout)
+            }
+            if (applyCatalog && bundle.items.isNotEmpty()) {
+                val mappedItems = bundle.items.map { item ->
+                    val safe = WarehouseFloorplan.nearestWalkable(nextLayout, GridPoint(item.gridX, item.gridY))
+                    item.copy(mapId = targetMapId, gridX = safe.x, gridY = safe.y, updatedAt = now)
+                }
+                dao.upsertAllItems(mappedItems)
+            }
+            return targetMapId
+        }
+    }
+
     fun observeAllItems(mapId: Long): Flow<List<WarehouseItemEntity>> =
         dao.observeAllItemsForMap(mapId)
 
@@ -380,11 +483,15 @@ class WarehouseRepository(
         preferences.setColdPriorityFirst(enabled)
     }
 
-    suspend fun setStartZone(zone: StartZone) {
-        preferences.setStartZone(zone)
+    suspend fun setSelectedStartId(startId: String) {
+        preferences.setSelectedStartId(startId)
     }
 
     suspend fun setDarkModeOverride(dark: Boolean?) {
         preferences.setDarkModeOverride(dark)
+    }
+
+    suspend fun setRouteFlowColorHex(hex: String) {
+        preferences.setRouteFlowColorHex(hex)
     }
 }

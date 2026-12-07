@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -49,6 +50,7 @@ import com.example.scanner.BarcodeCodec
 import com.example.scanner.BarcodeSymbology
 import com.example.scanner.EncodedBarcode
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.rememberAdaptiveLayoutSpec
 
 @Composable
 fun ScannableBarcodeCard(
@@ -56,6 +58,7 @@ fun ScannableBarcodeCard(
     itemName: String,
     modifier: Modifier = Modifier,
 ) {
+    val adaptive = rememberAdaptiveLayoutSpec()
     val availableFormats = remember(rawCode) { BarcodeCodec.availableSymbologies(rawCode) }
     var selectedSymbology by remember(rawCode) {
         mutableStateOf(BarcodeCodec.preferredSymbology(rawCode))
@@ -137,7 +140,7 @@ fun ScannableBarcodeCard(
                 ) {
                     BarcodeVectorCanvas(
                         encoded = encoded,
-                        barHeight = 86.dp,
+                        barHeight = adaptive.barcodeHeight,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(modifier = Modifier.height(6.dp))
@@ -194,9 +197,10 @@ fun ScannableBarcodeCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(20.dp),
+                        .verticalScroll(rememberScrollState())
+                        .padding(if (adaptive.isCompactHeight) 14.dp else 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (adaptive.isCompactHeight) 8.dp else 12.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -235,7 +239,7 @@ fun ScannableBarcodeCard(
                     ) {
                         BarcodeVectorCanvas(
                             encoded = encoded,
-                            barHeight = 140.dp,
+                            barHeight = if (adaptive.isCompactHeight) 96.dp else 140.dp,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
