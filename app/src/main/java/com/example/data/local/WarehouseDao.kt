@@ -105,6 +105,12 @@ interface WarehouseDao {
     @Query("DELETE FROM warehouse_items WHERE mapId = :mapId AND upc = :upc AND isCustom = 1")
     suspend fun deleteCustomItem(mapId: Long, upc: String)
 
+    @Query("DELETE FROM warehouse_items WHERE mapId = :mapId")
+    suspend fun deleteAllItemsForMap(mapId: Long)
+
+    @Query("DELETE FROM warehouse_items WHERE mapId = :mapId AND upc NOT IN (:upcs)")
+    suspend fun deleteItemsNotIn(mapId: Long, upcs: List<String>)
+
     @Query("SELECT COUNT(*) FROM warehouse_items WHERE mapId = :mapId")
     suspend fun countItemsForMap(mapId: Long): Int
 

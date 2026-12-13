@@ -460,7 +460,13 @@ fun CartScreen(
                     }
 
                     // Render pending items in optimal walking stop order
+                    val totalStops = routePlan.stops.size
+                    val totalPendingUnits = routePlan.stops.sumOf { s -> s.items.sumOf { it.cartEntry.quantity } }
+                    var unitsDeliveredBefore = 0
                     routePlan.stops.forEach { stop ->
+                        val unitsBeforeThisStop = (totalPendingUnits - unitsDeliveredBefore).coerceAtLeast(0)
+                        val unitsAtStop = stop.items.sumOf { it.cartEntry.quantity }
+                        unitsDeliveredBefore += unitsAtStop
                         items(
                             items = stop.items,
                             key = { "pending_${it.cartEntry.id}" },
@@ -468,6 +474,8 @@ fun CartScreen(
                             CartReturnCard(
                                 entry = entry,
                                 stopNumber = stop.stopNumber,
+                                totalStops = totalStops,
+                                remainingUnitsAtStop = unitsBeforeThisStop,
                                 onToggleReturned = {
                                     onToggleReturned(entry.cartEntry.id, entry.item.name, false)
                                 },
@@ -739,7 +747,13 @@ private fun CartReturnGrid(
             }
         }
 
+        val totalStops = routePlan.stops.size
+        val totalPendingUnits = routePlan.stops.sumOf { s -> s.items.sumOf { it.cartEntry.quantity } }
+        var unitsDeliveredBefore = 0
         routePlan.stops.forEach { stop ->
+            val unitsBeforeThisStop = (totalPendingUnits - unitsDeliveredBefore).coerceAtLeast(0)
+            val unitsAtStop = stop.items.sumOf { it.cartEntry.quantity }
+            unitsDeliveredBefore += unitsAtStop
             gridItems(
                 items = stop.items,
                 key = { "pending_${it.cartEntry.id}" },
@@ -747,6 +761,8 @@ private fun CartReturnGrid(
                 CartReturnCard(
                     entry = entry,
                     stopNumber = stop.stopNumber,
+                    totalStops = totalStops,
+                    remainingUnitsAtStop = unitsBeforeThisStop,
                     onToggleReturned = {
                         onToggleReturned(entry.cartEntry.id, entry.item.name, false)
                     },
@@ -794,6 +810,8 @@ private fun CartReturnGrid(
 private fun CartReturnCard(
     entry: CartReturnWithItem,
     stopNumber: Int?,
+    totalStops: Int = 0,
+    remainingUnitsAtStop: Int? = null,
     onToggleReturned: () -> Unit,
     onUpdateQuantity: (Int) -> Unit,
     onRemove: () -> Unit,
@@ -820,6 +838,27 @@ private fun CartReturnCard(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (!isReturned && stopNumber != null && totalStops > 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Stop $stopNumber of $totalStops",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    if (remainingUnitsAtStop != null) {
+                        val afterReturn = (remainingUnitsAtStop - entry.cartEntry.quantity).coerceAtLeast(0)
+                        Text(
+                            text = "$remainingUnitsAtStop left (${entry.cartEntry.quantity} here -> $afterReturn)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),

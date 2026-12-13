@@ -61,23 +61,34 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.local.WarehouseItemEntity
 import com.example.data.model.FloorDepartmentDefinition
 import com.example.data.model.PositionType
+import com.example.routing.WarehouseFloorLayout
 import com.example.routing.WarehouseFloorplan
+import com.example.routing.WarehouseZoneBlock
+import com.example.routing.ZoneKind
 import com.example.ui.theme.BulkySlate
 import com.example.ui.theme.ColdChainBgLight
 import com.example.ui.theme.ColdChainCyan
 import com.example.ui.theme.EndcapBgLight
 import com.example.ui.theme.EndcapPurple
 import com.example.ui.theme.MonoCodeStyle
+import kotlin.math.floor
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -367,6 +378,7 @@ fun ItemEditorBottomSheet(
     availableDepartments: List<FloorDepartmentDefinition> = emptyList(),
     gridWidth: Int = WarehouseFloorplan.GRID_WIDTH,
     gridHeight: Int = WarehouseFloorplan.GRID_HEIGHT,
+    floorLayout: WarehouseFloorLayout? = null,
     onDismiss: () -> Unit,
     onSave: (
         upc: String,
@@ -406,6 +418,8 @@ fun ItemEditorBottomSheet(
     ) -> Unit)? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val effectiveWidth = (floorLayout?.gridWidth ?: gridWidth).coerceAtLeast(WarehouseFloorplan.MIN_GRID_SIZE)
+    val effectiveHeight = (floorLayout?.gridHeight ?: gridHeight).coerceAtLeast(WarehouseFloorplan.MIN_GRID_SIZE)
 
     var upc by remember(existingItem, prefilledUpc) {
         mutableStateOf(existingItem?.upc ?: prefilledUpc)
@@ -427,6 +441,10 @@ fun ItemEditorBottomSheet(
     var aisle by remember(existingItem, availableAisles) {
         mutableStateOf(existingItem?.aisle ?: availableAisles.firstOrNull() ?: "Aisle 1")
     }
+    val initialShelfLevel = remember(existingItem) {
+        Regex("""\d+""").find(existingItem?.shelfNumber.orEmpty())?.value?.toIntOrNull()?.coerceIn(1, 20) ?: 2
+    }
+    var shelfLevel by remember(existingItem) { mutableIntStateOf(initialShelfLevel) }
     var shelfNumber by remember(existingItem) {
         mutableStateOf(existingItem?.shelfNumber ?: "Shelf 2 (Mid)")
     }
@@ -442,17 +460,21 @@ fun ItemEditorBottomSheet(
     }
     var isBulky by remember(existingItem) { mutableStateOf(existingItem?.isBulky ?: false) }
     var addToCart by remember { mutableStateOf(addToCartOption) }
-    var useCustomGridPin by remember(existingItem) { mutableStateOf(false) }
-    var pinX by remember(existingItem, gridWidth) {
-        mutableIntStateOf((existingItem?.gridX ?: (gridWidth / 2)).coerceIn(1, (gridWidth - 2).coerceAtLeast(1)))
+    var useCustomGridPin by remember(existingItem) { mutableStateOf(true) }
+    var pinX by remember(existingItem, effectiveWidth) {
+        mutableIntStateOf((existingItem?.gridX ?: (effectiveWidth / 2)).coerceIn(1, (effectiveWidth - 2).coerceAtLeast(1)))
     }
-    var pinY by remember(existingItem, gridHeight) {
-        mutableIntStateOf((existingItem?.gridY ?: (gridHeight / 2)).coerceIn(1, (gridHeight - 2).coerceAtLeast(1)))
+    var pinY by remember(existingItem, effectiveHeight) {
+        mutableIntStateOf((existingItem?.gridY ?: (effectiveHeight / 2)).coerceIn(1, (effectiveHeight - 2).coerceAtLeast(1)))
+    }
+    var selectedElementId by remember(existingItem, floorLayout) {
+        mutableStateOf<String?>(null)
     }
 
     var deptMenuExpanded by remember { mutableStateOf(false) }
     var aisleMenuExpanded by remember { mutableStateOf(false) }
     var posMenuExpanded by remember { mutableStateOf(false) }
+    var elementMenuExpanded by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -644,23 +666,45 @@ fun ItemEditorBottomSheet(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NumericStepperBox(
+                    label = "Shelf Level",
+                    value = shelfLevel,
+                    min = 1,
+                    max = 20,
+                    onValueChange = { nextLevel ->
+                        shelfLevel = nextLevel
+                        val tier = when {
+                            nextLevel <= 1 -> "Floor"
+                            nextLevel == 2 -> "Mid"
+                            nextLevel >= 4 -> "Steel"
+                            else -> "Upper"
+                        }
+                        shelfNumber = "Shelf $nextLevel ($tier)"
+                    },
+                    testTagPrefix = "shelf_level",
+                    modifier = Modifier.weight(1f),
+                )
                 OutlinedTextField(
                     value = shelfNumber,
                     onValueChange = { shelfNumber = it },
-                    label = { Text("Shelf # / Level") },
+                    label = { Text("Shelf Label") },
                     singleLine = true,
-                    modifier = Modifier.weight(1.4f),
-                )
-                OutlinedTextField(
-                    value = bayCode,
-                    onValueChange = { bayCode = it },
-                    label = { Text("Bay Code") },
-                    singleLine = true,
-                    textStyle = MonoCodeStyle,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1.3f),
                 )
             }
+
+            OutlinedTextField(
+                value = bayCode,
+                onValueChange = { bayCode = it },
+                label = { Text("Bay Code") },
+                singleLine = true,
+                textStyle = MonoCodeStyle,
+                modifier = Modifier.fillMaxWidth(),
+            )
 
             if (positionType == PositionType.FRONT_ENDCAP ||
                 positionType == PositionType.BACK_ENDCAP ||
@@ -720,56 +764,116 @@ fun ItemEditorBottomSheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Switch(checked = useCustomGridPin, onCheckedChange = { useCustomGridPin = it })
+                    Switch(
+                        checked = useCustomGridPin,
+                        onCheckedChange = { useCustomGridPin = it },
+                        modifier = Modifier.testTag("custom_position_switch"),
+                    )
                 }
 
                 if (useCustomGridPin) {
-                    Row(
+                    val elements = floorLayout?.zones.orEmpty().filter { it.kind != ZoneKind.WALL }
+                    val selectedElement = elements.firstOrNull { it.id == selectedElementId }
+
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("X: $pinX", style = MonoCodeStyle)
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                FilledTonalIconButton(
-                                    onClick = { if (pinX > 1) pinX-- },
-                                    modifier = Modifier.size(36.dp),
-                                ) {
-                                    Icon(Icons.Rounded.Remove, contentDescription = "Decrease X")
-                                }
-                                FilledTonalIconButton(
-                                    onClick = { if (pinX < gridWidth - 2) pinX++ },
-                                    modifier = Modifier.size(36.dp),
-                                ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = "Increase X")
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = { elementMenuExpanded = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("floorplan_element_selector"),
+                            ) {
+                                Text(
+                                    text = if (selectedElement != null) {
+                                        "Element: ${selectedElement.label} (${selectedElement.xStart}..${selectedElement.xEnd}, ${selectedElement.yStart}..${selectedElement.yEnd})"
+                                    } else if (elements.isNotEmpty()) {
+                                        "Select Floorplan Element (${elements.size} available)"
+                                    } else {
+                                        "Select Floorplan Element (Custom Coordinates)"
+                                    },
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = null)
+                            }
+                            DropdownMenu(
+                                expanded = elementMenuExpanded,
+                                onDismissRequest = { elementMenuExpanded = false },
+                            ) {
+                                elements.forEach { block ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text("${block.label} • (${block.xStart},${block.yStart})-(${block.xEnd},${block.yEnd})")
+                                        },
+                                        onClick = {
+                                            selectedElementId = block.id
+                                            val midX = ((block.xStart + block.xEnd) / 2).coerceIn(1, (effectiveWidth - 2).coerceAtLeast(1))
+                                            val midY = ((block.yStart + block.yEnd) / 2).coerceIn(1, (effectiveHeight - 2).coerceAtLeast(1))
+                                            val walkable = floorLayout?.let {
+                                                WarehouseFloorplan.nearestWalkable(it, com.example.data.model.GridPoint(midX, midY))
+                                            }
+                                            pinX = walkable?.x ?: midX
+                                            pinY = walkable?.y ?: midY
+                                            if (block.label.isNotBlank()) {
+                                                aisle = block.label
+                                            }
+                                            elementMenuExpanded = false
+                                        },
+                                    )
                                 }
                             }
                         }
+
                         Row(
-                            modifier = Modifier.weight(1f),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Text("Y: $pinY", style = MonoCodeStyle)
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                FilledTonalIconButton(
-                                    onClick = { if (pinY > 1) pinY-- },
-                                    modifier = Modifier.size(36.dp),
-                                ) {
-                                    Icon(Icons.Rounded.Remove, contentDescription = "Decrease Y")
-                                }
-                                FilledTonalIconButton(
-                                    onClick = { if (pinY < gridHeight - 2) pinY++ },
-                                    modifier = Modifier.size(36.dp),
-                                ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = "Increase Y")
-                                }
-                            }
+                            NumericStepperBox(
+                                label = "Grid X",
+                                value = pinX,
+                                min = 1,
+                                max = (effectiveWidth - 2).coerceAtLeast(1),
+                                onValueChange = { pinX = it },
+                                testTagPrefix = "pin_x",
+                                modifier = Modifier.weight(1f),
+                            )
+                            NumericStepperBox(
+                                label = "Grid Y",
+                                value = pinY,
+                                min = 1,
+                                max = (effectiveHeight - 2).coerceAtLeast(1),
+                                onValueChange = { pinY = it },
+                                testTagPrefix = "pin_y",
+                                modifier = Modifier.weight(1f),
+                            )
                         }
+
+                        ItemSquarePickerGrid(
+                            gridWidth = effectiveWidth,
+                            gridHeight = effectiveHeight,
+                            zones = floorLayout?.zones.orEmpty(),
+                            selectedElementId = selectedElementId,
+                            pinX = pinX,
+                            pinY = pinY,
+                            onSelectSquare = { nextX, nextY, tappedBlock ->
+                                pinX = nextX.coerceIn(1, (effectiveWidth - 2).coerceAtLeast(1))
+                                pinY = nextY.coerceIn(1, (effectiveHeight - 2).coerceAtLeast(1))
+                                if (tappedBlock != null) {
+                                    selectedElementId = tappedBlock.id
+                                    if (tappedBlock.label.isNotBlank()) {
+                                        aisle = tappedBlock.label
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp)
+                                .testTag("item_editor_square_picker_grid"),
+                        )
                     }
                 }
             }
@@ -838,6 +942,188 @@ fun ItemEditorBottomSheet(
                     Text(if (existingItem != null) "Save Location" else "Save Offline")
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun NumericStepperBox(
+    label: String,
+    value: Int,
+    min: Int,
+    max: Int,
+    onValueChange: (Int) -> Unit,
+    testTagPrefix: String,
+    modifier: Modifier = Modifier,
+) {
+    var textValue by remember(value) { mutableStateOf(value.toString()) }
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                FilledTonalIconButton(
+                    onClick = { onValueChange((value - 1).coerceIn(min, max)) },
+                    enabled = value > min,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("${testTagPrefix}_decrease"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Remove,
+                        contentDescription = "Decrease $label",
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                OutlinedTextField(
+                    value = textValue,
+                    onValueChange = { raw ->
+                        val digits = raw.filter { it.isDigit() }
+                        textValue = digits
+                        digits.toIntOrNull()?.let { parsed ->
+                            onValueChange(parsed.coerceIn(min, max))
+                        }
+                    },
+                    singleLine = true,
+                    textStyle = MonoCodeStyle.copy(textAlign = TextAlign.Center),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("${testTagPrefix}_input"),
+                )
+                FilledTonalIconButton(
+                    onClick = { onValueChange((value + 1).coerceIn(min, max)) },
+                    enabled = value < max,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("${testTagPrefix}_increase"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "Increase $label",
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ItemSquarePickerGrid(
+    gridWidth: Int,
+    gridHeight: Int,
+    zones: List<WarehouseZoneBlock>,
+    selectedElementId: String?,
+    pinX: Int,
+    pinY: Int,
+    onSelectSquare: (x: Int, y: Int, block: WarehouseZoneBlock?) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bgColor = MaterialTheme.colorScheme.surfaceContainerLowest
+    val gridLineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    val rackColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)
+    val selectedZoneColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.48f)
+    val wallColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f)
+    val pinColor = MaterialTheme.colorScheme.primary
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = bgColor,
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(160.dp)
+                .pointerInput(gridWidth, gridHeight, zones) {
+                    detectTapGestures { tap ->
+                        val cellSize = minOf(
+                            size.width.toFloat() / gridWidth.coerceAtLeast(1),
+                            size.height.toFloat() / gridHeight.coerceAtLeast(1),
+                        ).coerceAtLeast(1f)
+                        val originX = (size.width - cellSize * gridWidth) / 2f
+                        val originY = (size.height - cellSize * gridHeight) / 2f
+                        val tappedX = floor((tap.x - originX) / cellSize).toInt().coerceIn(0, gridWidth - 1)
+                        val tappedY = floor((tap.y - originY) / cellSize).toInt().coerceIn(0, gridHeight - 1)
+                        val hitBlock = zones.firstOrNull { block ->
+                            tappedX in block.xStart..block.xEnd && tappedY in block.yStart..block.yEnd
+                        }
+                        onSelectSquare(tappedX, tappedY, hitBlock)
+                    }
+                },
+        ) {
+            val cellSize = minOf(
+                size.width / gridWidth.coerceAtLeast(1),
+                size.height / gridHeight.coerceAtLeast(1),
+            ).coerceAtLeast(1f)
+            val originX = (size.width - cellSize * gridWidth) / 2f
+            val originY = (size.height - cellSize * gridHeight) / 2f
+
+            for (gx in 0..gridWidth) {
+                val x = originX + gx * cellSize
+                drawLine(
+                    color = gridLineColor,
+                    start = Offset(x, originY),
+                    end = Offset(x, originY + gridHeight * cellSize),
+                    strokeWidth = 0.8f,
+                )
+            }
+            for (gy in 0..gridHeight) {
+                val y = originY + gy * cellSize
+                drawLine(
+                    color = gridLineColor,
+                    start = Offset(originX, y),
+                    end = Offset(originX + gridWidth * cellSize, y),
+                    strokeWidth = 0.8f,
+                )
+            }
+
+            zones.forEach { block ->
+                val fill = when {
+                    block.id == selectedElementId -> selectedZoneColor
+                    block.kind == ZoneKind.WALL -> wallColor
+                    else -> rackColor
+                }
+                val topLeft = Offset(originX + block.xStart * cellSize, originY + block.yStart * cellSize)
+                val rectSize = Size(
+                    width = ((block.xEnd - block.xStart + 1).coerceAtLeast(1)) * cellSize,
+                    height = ((block.yEnd - block.yStart + 1).coerceAtLeast(1)) * cellSize,
+                )
+                drawRect(color = fill, topLeft = topLeft, size = rectSize)
+                if (block.id == selectedElementId) {
+                    drawRect(
+                        color = pinColor,
+                        topLeft = topLeft,
+                        size = rectSize,
+                        style = Stroke(width = 2.5f),
+                    )
+                }
+            }
+
+            val cx = originX + (pinX + 0.5f) * cellSize
+            val cy = originY + (pinY + 0.5f) * cellSize
+            drawCircle(color = Color.White, radius = (cellSize * 0.45f).coerceAtLeast(5f), center = Offset(cx, cy))
+            drawCircle(color = pinColor, radius = (cellSize * 0.34f).coerceAtLeast(4f), center = Offset(cx, cy))
         }
     }
 }

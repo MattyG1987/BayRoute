@@ -30,7 +30,18 @@ data class AdaptiveLayoutSpec(
     val contentPadding: Dp = 16.dp,
     val barcodeHeight: Dp = 86.dp,
     val compactInspectorMaxHeight: Dp = 270.dp,
-)
+    val controlScale: Float = 1.0f,
+    val menuScale: Float = 1.0f,
+) {
+    fun scaledControl(
+        base: Dp,
+        minDp: Dp = base * 0.85f,
+        maxDp: Dp = base * 1.35f,
+    ): Dp {
+        val factor = controlScale.coerceIn(0.85f, 1.35f)
+        return (base * factor).coerceIn(minDp, maxDp)
+    }
+}
 
 val LocalAdaptiveLayout = compositionLocalOf { AdaptiveLayoutSpec() }
 
@@ -38,6 +49,8 @@ val LocalAdaptiveLayout = compositionLocalOf { AdaptiveLayoutSpec() }
 fun rememberAdaptiveLayoutSpec(
     availableWidth: Dp? = null,
     availableHeight: Dp? = null,
+    controlScale: Float = 1.0f,
+    menuScale: Float = 1.0f,
 ): AdaptiveLayoutSpec {
     val config = LocalConfiguration.current
     val totalWidth = config.screenWidthDp.coerceAtLeast(320).dp
@@ -69,6 +82,9 @@ fun rememberAdaptiveLayoutSpec(
         else -> 86.dp
     }
 
+    val safeControlScale = controlScale.coerceIn(0.85f, 1.35f)
+    val safeMenuScale = menuScale.coerceIn(0.85f, 1.35f)
+
     return AdaptiveLayoutSpec(
         totalScreenWidthDp = totalWidth,
         totalScreenHeightDp = totalHeight,
@@ -90,5 +106,7 @@ fun rememberAdaptiveLayoutSpec(
         contentPadding = if (isCompactHeight) 12.dp else if (isTablet) 20.dp else 16.dp,
         barcodeHeight = computedBarcodeHeight,
         compactInspectorMaxHeight = computedCompactInspectorMaxH,
+        controlScale = safeControlScale,
+        menuScale = safeMenuScale,
     )
 }

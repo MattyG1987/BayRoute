@@ -4,10 +4,13 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 
 private val LightColorScheme = lightColorScheme(
@@ -74,16 +77,47 @@ val BayRouteShapes = Shapes(
     extraLarge = RoundedCornerShape(24.dp),
 )
 
+private fun TextStyle.scaleBy(factor: Float): TextStyle {
+    return copy(
+        fontSize = fontSize * factor,
+        lineHeight = lineHeight * factor,
+    )
+}
+
+private fun scaledTypography(base: Typography, menuScale: Float): Typography {
+    val factor = menuScale.coerceIn(0.85f, 1.35f)
+    if (factor == 1.0f) return base
+    return Typography(
+        displayLarge = base.displayLarge.scaleBy(factor),
+        displayMedium = base.displayMedium.scaleBy(factor),
+        displaySmall = base.displaySmall.scaleBy(factor),
+        headlineLarge = base.headlineLarge.scaleBy(factor),
+        headlineMedium = base.headlineMedium.scaleBy(factor),
+        headlineSmall = base.headlineSmall.scaleBy(factor),
+        titleLarge = base.titleLarge.scaleBy(factor),
+        titleMedium = base.titleMedium.scaleBy(factor),
+        titleSmall = base.titleSmall.scaleBy(factor),
+        bodyLarge = base.bodyLarge.scaleBy(factor),
+        bodyMedium = base.bodyMedium.scaleBy(factor),
+        bodySmall = base.bodySmall.scaleBy(factor),
+        labelLarge = base.labelLarge.scaleBy(factor),
+        labelMedium = base.labelMedium.scaleBy(factor),
+        labelSmall = base.labelSmall.scaleBy(factor),
+    )
+}
+
 @Composable
 fun BayRouteTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    menuScale: Float = 1.0f,
     content: @Composable () -> Unit,
 ) {
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val typography = remember(menuScale) { scaledTypography(AppTypography, menuScale) }
 
     MaterialTheme(
         colorScheme = colorScheme,
-        typography = AppTypography,
+        typography = typography,
         shapes = BayRouteShapes,
         content = content,
     )

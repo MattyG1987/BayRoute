@@ -6,6 +6,7 @@
     <string name="nav_catalog">Catalog</string>
     <string name="nav_cart">6-Wheel Cart</string>
     <string name="nav_map">Floor Map</string>
+    <string name="nav_settings">Settings</string>
 
     <!-- Scanner -->
     <string name="scan_title">UPC Return Scanner</string>

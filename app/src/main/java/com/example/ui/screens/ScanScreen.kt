@@ -124,6 +124,7 @@ fun ScanScreen(
     sampleItems: List<WarehouseItemEntity> = emptyList(),
     gridWidth: Int = WarehouseFloorplan.GRID_WIDTH,
     gridHeight: Int = WarehouseFloorplan.GRID_HEIGHT,
+    floorLayout: com.example.routing.WarehouseFloorLayout? = null,
     onSaveItemWithGridPin: ((
         upc: String,
         sku: String,
@@ -553,6 +554,7 @@ fun ScanScreen(
             availableDepartments = availableDepartments,
             gridWidth = gridWidth,
             gridHeight = gridHeight,
+            floorLayout = floorLayout,
             onDismiss = { registerUnknownUpc = null },
             onSave = { upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap, perishable, bulky, addAfter ->
                 onSaveItem(
@@ -578,6 +580,7 @@ fun ScanScreen(
             availableDepartments = availableDepartments,
             gridWidth = gridWidth,
             gridHeight = gridHeight,
+            floorLayout = floorLayout,
             onDismiss = { editingMatchedItem = null },
             onSave = { upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap, perishable, bulky, _ ->
                 onSaveItem(

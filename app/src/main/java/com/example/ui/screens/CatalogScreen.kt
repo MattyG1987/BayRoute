@@ -115,6 +115,7 @@ fun CatalogScreen(
     availableDepartments: List<FloorDepartmentDefinition> = emptyList(),
     gridWidth: Int = WarehouseFloorplan.GRID_WIDTH,
     gridHeight: Int = WarehouseFloorplan.GRID_HEIGHT,
+    floorLayout: com.example.routing.WarehouseFloorLayout? = null,
     onSaveItemWithGridPin: ((
         upc: String,
         sku: String,
@@ -506,6 +507,7 @@ fun CatalogScreen(
             availableDepartments = availableDepartments,
             gridWidth = gridWidth,
             gridHeight = gridHeight,
+            floorLayout = floorLayout,
             onDismiss = { showAddSheet = false },
             onSave = { upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap, perishable, bulky, addAfter ->
                 onSaveItem(
@@ -531,6 +533,7 @@ fun CatalogScreen(
             availableDepartments = availableDepartments,
             gridWidth = gridWidth,
             gridHeight = gridHeight,
+            floorLayout = floorLayout,
             onDismiss = { editingItem = null },
             onSave = { upc, sku, name, brand, unitSize, dept, deptCode, aisle, shelf, bay, pos, endcap, perishable, bulky, _ ->
                 onSaveItem(
