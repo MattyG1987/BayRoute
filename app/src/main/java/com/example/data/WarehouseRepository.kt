@@ -14,11 +14,16 @@ import com.example.data.local.WarehouseSeedLoader
 import com.example.data.model.GridPoint
 import com.example.data.preferences.CartPreferences
 import com.example.data.preferences.CartUserSettings
+import com.example.data.sync.BluetoothSyncPayload
+import com.example.data.sync.BluetoothSyncSummary
+import com.example.data.sync.CatalogSyncCodec
+import com.example.data.sync.CatalogSyncMode
 import com.example.routing.FloorplanDetectionResult
 import com.example.routing.FloorplanImageAnalyzer
 import com.example.routing.WarehouseFloorLayout
 import com.example.routing.WarehouseFloorplan
 import com.example.scanner.BarcodeCodec
+import com.example.security.SecurityValidators
 import java.io.File
 import java.io.FileOutputStream
 import kotlinx.coroutines.Dispatchers
@@ -192,11 +197,19 @@ class WarehouseRepository(
     suspend fun copyFloorplanBackgroundImage(mapId: Long, sourceUri: Uri): String? = withContext(Dispatchers.IO) {
         val ctx = context ?: return@withContext null
         runCatching {
+            ctx.contentResolver.openAssetFileDescriptor(sourceUri, "r")?.use { afd ->
+                if (afd.length > SecurityValidators.MAX_IMAGE_BYTES) {
+                    error("Image file exceeds 20 MB limit")
+                }
+            }
             val dir = File(ctx.filesDir, "floorplans").apply { mkdirs() }
             // Clean previous floorplan background files for this map
             dir.listFiles { file -> file.name.startsWith("bg_map_${mapId}_") }?.forEach { it.delete() }
 
             val targetFile = File(dir, "bg_map_${mapId}_${System.currentTimeMillis()}.jpg")
+            require(targetFile.canonicalPath.startsWith(dir.canonicalPath + File.separator)) {
+                "Invalid floorplan storage path"
+            }
             val decoded = ctx.contentResolver.openInputStream(sourceUri)?.use { stream ->
                 BitmapFactory.decodeStream(stream)
             } ?: return@runCatching null
@@ -313,8 +326,26 @@ class WarehouseRepository(
     suspend fun readXmlFromUri(uri: Uri): Result<WarehouseXmlBundle> = withContext(Dispatchers.IO) {
         val ctx = context ?: return@withContext Result.failure(IllegalStateException("Context unavailable"))
         runCatching {
-            val xmlText = ctx.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
-                reader.readText()
+            ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+                if (afd.length > SecurityValidators.MAX_XML_BYTES) {
+                    error("XML file exceeds 10 MB safety limit")
+                }
+            }
+            val xmlText = ctx.contentResolver.openInputStream(uri)?.use { stream ->
+                val maxAllowed = SecurityValidators.MAX_XML_BYTES.toInt()
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                var totalRead = 0
+                while (true) {
+                    val read = stream.read(buffer)
+                    if (read == -1) break
+                    totalRead += read
+                    if (totalRead > maxAllowed) {
+                        error("XML file exceeds 10 MB safety limit")
+                    }
+                    out.write(buffer, 0, read)
+                }
+                out.toString("UTF-8")
             } ?: error("Unable to read selected XML file")
             WarehouseXmlCodec.parseFromXml(xmlText)
         }
@@ -383,6 +414,133 @@ class WarehouseRepository(
             }
             return targetMapId
         }
+    }
+
+    // === Local Bluetooth Floorplan Catalog Sync ===
+
+    suspend fun buildBluetoothSyncPayload(
+        mapId: Long,
+        senderDeviceName: String,
+        includeFloorplan: Boolean,
+        mergeMode: CatalogSyncMode,
+    ): BluetoothSyncPayload? {
+        val map = dao.getMapById(mapId) ?: return null
+        val layout = WarehouseFloorplan.decodeLayout(map.layoutJson)
+        val items = dao.getAllItemsForMap(mapId)
+        return CatalogSyncCodec.buildPayload(
+            senderDeviceName = senderDeviceName,
+            map = map,
+            layout = layout,
+            items = items,
+            includeFloorplan = includeFloorplan,
+            mergeMode = mergeMode,
+        )
+    }
+
+    suspend fun applyIncomingBluetoothSync(
+        mapId: Long,
+        peerName: String,
+        localDeviceName: String,
+        payload: BluetoothSyncPayload,
+    ): Pair<BluetoothSyncSummary, BluetoothSyncPayload?> {
+        val map = dao.getMapById(mapId) ?: error("Target warehouse floorplan not found")
+        val currentLayout = WarehouseFloorplan.decodeLayout(map.layoutJson)
+
+        var floorplanUpdated = false
+        val nextLayout = if (payload.includeFloorplan && !payload.layoutJson.isNullOrBlank()) {
+            val remoteLayout = WarehouseFloorplan.decodeLayout(payload.layoutJson)
+            val sanitized = CatalogSyncCodec.sanitizeLayoutForTransfer(remoteLayout).copy(
+                backgroundImagePath = currentLayout.backgroundImagePath,
+            )
+            saveMapLayout(mapId, sanitized)
+            floorplanUpdated = true
+            sanitized
+        } else {
+            currentLayout
+        }
+
+        val mode = CatalogSyncMode.entries.firstOrNull { it.name == payload.mergeMode }
+            ?: CatalogSyncMode.SMART_MERGE
+        val incomingEntities = CatalogSyncCodec.toEntities(payload, mapId, nextLayout)
+        val localItems = dao.getAllItemsForMap(mapId)
+        val merged = CatalogSyncCodec.mergeCatalogItems(
+            localItems = localItems,
+            remoteItems = incomingEntities,
+            layout = nextLayout,
+            mode = mode,
+        )
+
+        if (mode == CatalogSyncMode.PUSH_OVERWRITE) {
+            if (merged.isEmpty()) {
+                dao.deleteAllItemsForMap(mapId)
+            } else {
+                dao.deleteItemsNotIn(mapId, merged.map { it.upc })
+                dao.upsertAllItems(merged)
+            }
+        } else if (merged.isNotEmpty()) {
+            dao.upsertAllItems(merged)
+        }
+
+        val now = System.currentTimeMillis()
+        val updatedMap = dao.getMapById(mapId) ?: map
+        dao.updateMap(
+            updatedMap.copy(
+                lastBluetoothSyncAt = now,
+                lastSyncedPeerName = SecurityValidators.sanitizeTextField(peerName, 64),
+                updatedAt = now,
+            ),
+        )
+
+        val returnPayload = if (mode == CatalogSyncMode.SMART_MERGE) {
+            CatalogSyncCodec.buildPayload(
+                senderDeviceName = localDeviceName,
+                map = updatedMap,
+                layout = nextLayout,
+                items = merged,
+                includeFloorplan = false,
+                mergeMode = CatalogSyncMode.SMART_MERGE,
+            )
+        } else {
+            null
+        }
+
+        val summary = BluetoothSyncSummary(
+            peerName = SecurityValidators.sanitizeTextField(peerName, 64),
+            sentCount = returnPayload?.items?.size ?: 0,
+            receivedCount = incomingEntities.size,
+            mergedTotalCount = merged.size,
+            floorplanUpdated = floorplanUpdated,
+            syncedAt = now,
+        )
+        return summary to returnPayload
+    }
+
+    suspend fun applyBluetoothReturnCatalog(
+        mapId: Long,
+        peerName: String,
+        returned: BluetoothSyncPayload,
+    ) {
+        val map = dao.getMapById(mapId) ?: return
+        val currentLayout = WarehouseFloorplan.decodeLayout(map.layoutJson)
+        val entities = CatalogSyncCodec.toEntities(returned, mapId, currentLayout)
+        val localItems = dao.getAllItemsForMap(mapId)
+        val merged = CatalogSyncCodec.mergeCatalogItems(
+            localItems = localItems,
+            remoteItems = entities,
+            layout = currentLayout,
+            mode = CatalogSyncMode.SMART_MERGE,
+        )
+        if (merged.isNotEmpty()) {
+            dao.upsertAllItems(merged)
+        }
+        val now = System.currentTimeMillis()
+        dao.updateMap(
+            map.copy(
+                lastBluetoothSyncAt = now,
+                lastSyncedPeerName = SecurityValidators.sanitizeTextField(peerName, 64),
+                updatedAt = now,
+            ),
+        )
     }
 
     fun observeAllItems(mapId: Long): Flow<List<WarehouseItemEntity>> =
@@ -493,5 +651,25 @@ class WarehouseRepository(
 
     suspend fun setRouteFlowColorHex(hex: String) {
         preferences.setRouteFlowColorHex(hex)
+    }
+
+    suspend fun setControlScale(scale: Float) {
+        preferences.setControlScale(scale)
+    }
+
+    suspend fun setMenuScale(scale: Float) {
+        preferences.setMenuScale(scale)
+    }
+
+    suspend fun resetUiScaling() {
+        preferences.resetUiScaling()
+    }
+
+    suspend fun setRequireBluetoothApproval(enabled: Boolean) {
+        preferences.setRequireBluetoothApproval(enabled)
+    }
+
+    suspend fun setIncludeFloorplanInBluetoothSync(enabled: Boolean) {
+        preferences.setIncludeFloorplanInBluetoothSync(enabled)
     }
 }

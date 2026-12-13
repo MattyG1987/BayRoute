@@ -17,6 +17,12 @@ data class WarehouseMapEntity(
     val gridWidth: Int = 26,
     val gridHeight: Int = 32,
     val layoutJson: String,
+    val linkedSheetId: String? = null,
+    val linkedSheetName: String? = null,
+    val linkedSheetUrl: String? = null,
+    val lastSheetSyncAt: Long? = null,
+    val lastBluetoothSyncAt: Long? = null,
+    val lastSyncedPeerName: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
 )

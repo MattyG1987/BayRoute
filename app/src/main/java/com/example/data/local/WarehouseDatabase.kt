@@ -31,7 +31,7 @@ class WarehouseConverters {
         WarehouseItemEntity::class,
         CartReturnEntity::class,
     ],
-    version = 3,
+    version = 5,
     exportSchema = false,
 )
 @TypeConverters(WarehouseConverters::class)
@@ -182,6 +182,22 @@ abstract class WarehouseDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `warehouse_maps` ADD COLUMN `linkedSheetId` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `warehouse_maps` ADD COLUMN `linkedSheetName` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `warehouse_maps` ADD COLUMN `linkedSheetUrl` TEXT DEFAULT NULL")
+                db.execSQL("ALTER TABLE `warehouse_maps` ADD COLUMN `lastSheetSyncAt` INTEGER DEFAULT NULL")
+            }
+        }
+
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `warehouse_maps` ADD COLUMN `lastBluetoothSyncAt` INTEGER DEFAULT NULL")
+                db.execSQL("ALTER TABLE `warehouse_maps` ADD COLUMN `lastSyncedPeerName` TEXT DEFAULT NULL")
+            }
+        }
+
         fun getInstance(context: Context): WarehouseDatabase {
             val appCtx = context.applicationContext
             return INSTANCE ?: synchronized(this) {
@@ -196,7 +212,7 @@ abstract class WarehouseDatabase : RoomDatabase() {
                 WarehouseDatabase::class.java,
                 "bayroute_warehouse.db",
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .addCallback(
                     object : Callback() {
                         override fun onCreate(supportDb: SupportSQLiteDatabase) {

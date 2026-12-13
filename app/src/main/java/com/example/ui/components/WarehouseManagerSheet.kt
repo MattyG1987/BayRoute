@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddBusiness
+import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -110,6 +111,7 @@ fun WarehouseManagerSheet(
         applyFloorplan: Boolean,
         applyCatalog: Boolean,
     ) -> Unit = { _, _, _, _, _, _, _ -> },
+    onOpenBluetoothSync: (WarehouseMapEntity) -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -304,9 +306,14 @@ fun WarehouseManagerSheet(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = "$skuCount catalog SKUs • ${map.gridWidth}×${map.gridHeight} floor grid",
+                                        text = buildString {
+                                            append("$skuCount catalog SKUs • ${map.gridWidth}×${map.gridHeight} floor grid")
+                                            if (map.lastBluetoothSyncAt != null) {
+                                                append(" • Bluetooth Synced")
+                                            }
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (map.lastBluetoothSyncAt != null) ReturnEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
                             }
@@ -344,6 +351,22 @@ fun WarehouseManagerSheet(
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text("Use", maxLines = 1)
                                     }
+                                }
+
+                                IconButton(
+                                    onClick = {
+                                        onOpenBluetoothSync(map)
+                                        onDismiss()
+                                    },
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .testTag("bluetooth_sync_map_button_${map.id}"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Bluetooth,
+                                        contentDescription = "Bluetooth Catalog Sync",
+                                        tint = if (map.lastBluetoothSyncAt != null) ReturnEmerald else MaterialTheme.colorScheme.primary,
+                                    )
                                 }
 
                                 IconButton(

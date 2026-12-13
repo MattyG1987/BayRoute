@@ -29,12 +29,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Badge
@@ -81,9 +83,12 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.example.data.local.DEFAULT_WAREHOUSE_MAP_ID
+import com.example.data.local.WarehouseMapEntity
 import com.example.routing.WarehouseFloorplan
 import com.example.ui.UiEvent
 import com.example.ui.WarehouseViewModel
+import com.example.ui.components.BluetoothSyncDialog
+import com.example.ui.components.IncomingBluetoothApprovalDialog
 import com.example.ui.components.WarehouseManagerSheet
 import com.example.ui.screens.CartScreen
 import com.example.ui.screens.CatalogScreen
@@ -91,6 +96,7 @@ import com.example.ui.screens.FloorMapScreen
 import com.example.ui.screens.ItemInfoScreen
 import com.example.ui.screens.MapEditorScreen
 import com.example.ui.screens.ScanScreen
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.theme.BayRouteTheme
 import com.example.ui.theme.LocalAdaptiveLayout
 import com.example.ui.theme.rememberAdaptiveLayoutSpec
@@ -100,6 +106,7 @@ import kotlinx.serialization.Serializable
 @Serializable object CatalogRoute
 @Serializable object CartRoute
 @Serializable object MapRoute
+@Serializable object SettingsRoute
 @Serializable data class ItemInfoRoute(val upc: String)
 @Serializable data class MapEditorRoute(val mapId: Long)
 
@@ -120,7 +127,10 @@ class MainActivity : ComponentActivity() {
             val settings by viewModel.userSettings.collectAsStateWithLifecycle()
             val darkTheme = settings.highContrastDarkMode ?: isSystemInDarkTheme()
 
-            BayRouteTheme(darkTheme = darkTheme) {
+            BayRouteTheme(
+                darkTheme = darkTheme,
+                menuScale = settings.menuScale,
+            ) {
                 BayRouteApp(
                     viewModel = viewModel,
                     isDarkTheme = darkTheme,
@@ -161,8 +171,10 @@ private fun BayRouteApp(
     val activeStartOption by viewModel.activeStartOption.collectAsStateWithLifecycle()
     val selectedFloorPoint by viewModel.selectedFloorPoint.collectAsStateWithLifecycle()
     val selectedFloorZoneId by viewModel.selectedFloorZoneId.collectAsStateWithLifecycle()
+    val bluetoothSyncState by viewModel.bluetoothSyncState.collectAsStateWithLifecycle()
 
     var showWarehouseManager by remember { mutableStateOf(false) }
+    var bluetoothSyncTargetMapId by remember { mutableStateOf<Long?>(null) }
 
     val quickSampleItems = remember(allCatalog) {
         allCatalog.take(5)
@@ -222,6 +234,13 @@ private fun BayRouteApp(
                 unselectedIcon = Icons.Outlined.Map,
                 testTag = "nav_map",
             ),
+            NavDestinationItem(
+                route = SettingsRoute,
+                labelRes = R.string.nav_settings,
+                selectedIcon = Icons.Rounded.Settings,
+                unselectedIcon = Icons.Outlined.Settings,
+                testTag = "nav_settings",
+            ),
         )
     }
 
@@ -249,6 +268,8 @@ private fun BayRouteApp(
         val adaptive = rememberAdaptiveLayoutSpec(
             availableWidth = maxWidth,
             availableHeight = maxHeight,
+            controlScale = settings.controlScale,
+            menuScale = settings.menuScale,
         )
         val useNavRail = adaptive.useNavRail
 
@@ -294,12 +315,19 @@ private fun BayRouteApp(
                                             icon = if (selected) item.selectedIcon else item.unselectedIcon,
                                             label = stringResource(item.labelRes),
                                             badgeCount = if (item.route is CartRoute) pendingCartUnits else 0,
+                                            iconSize = adaptive.scaledControl(24.dp, minDp = 20.dp),
                                         )
                                     },
                                     label = if (adaptive.isCompactHeight) {
                                         null
                                     } else {
-                                        { Text(stringResource(item.labelRes)) }
+                                        {
+                                            Text(
+                                                text = stringResource(item.labelRes),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
                                     },
                                     modifier = Modifier.testTag(item.testTag),
                                 )
@@ -430,7 +458,9 @@ private fun BayRouteApp(
                     },
                 bottomBar = {
                     if (!useNavRail && !isMapEditorScreen) {
-                        NavigationBar {
+                        NavigationBar(
+                            modifier = Modifier.height(adaptive.scaledControl(80.dp, minDp = 68.dp)),
+                        ) {
                             destinations.forEach { item ->
                                 val selected = currentDestination?.hasRoute(item.route::class) == true
                                 NavigationBarItem(
@@ -441,9 +471,16 @@ private fun BayRouteApp(
                                             icon = if (selected) item.selectedIcon else item.unselectedIcon,
                                             label = stringResource(item.labelRes),
                                             badgeCount = if (item.route is CartRoute) pendingCartUnits else 0,
+                                            iconSize = adaptive.scaledControl(24.dp, minDp = 20.dp),
                                         )
                                     },
-                                    label = { Text(stringResource(item.labelRes)) },
+                                    label = {
+                                        Text(
+                                            text = stringResource(item.labelRes),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    },
                                     modifier = Modifier.testTag(item.testTag),
                                 )
                             }
@@ -484,6 +521,7 @@ private fun BayRouteApp(
                             sampleItems = quickSampleItems,
                             gridWidth = activeFloorLayout.gridWidth,
                             gridHeight = activeFloorLayout.gridHeight,
+                            floorLayout = activeFloorLayout,
                             onSaveItemWithGridPin = viewModel::saveWarehouseItem,
                         )
                     }
@@ -517,6 +555,7 @@ private fun BayRouteApp(
                             availableDepartments = availableDepartments,
                             gridWidth = activeFloorLayout.gridWidth,
                             gridHeight = activeFloorLayout.gridHeight,
+                            floorLayout = activeFloorLayout,
                             onSaveItemWithGridPin = viewModel::saveWarehouseItem,
                         )
                     }
@@ -581,6 +620,27 @@ private fun BayRouteApp(
                         )
                     }
 
+                    composable<SettingsRoute> {
+                        SettingsScreen(
+                            settings = settings,
+                            activeMap = activeMap,
+                            allMaps = allMaps,
+                            mapItemCounts = mapItemCounts,
+                            bluetoothSyncState = bluetoothSyncState,
+                            onControlScaleChange = viewModel::setControlScale,
+                            onMenuScaleChange = viewModel::setMenuScale,
+                            onResetScaling = viewModel::resetUiScaling,
+                            onDarkModeOverrideChange = viewModel::setDarkModeOverride,
+                            onRouteColorChange = viewModel::setRouteFlowColorHex,
+                            onContinuousScanChange = viewModel::setContinuousScanToCart,
+                            onColdPriorityChange = viewModel::setColdPriorityFirst,
+                            onRequireBluetoothApprovalChange = viewModel::setRequireBluetoothApproval,
+                            onIncludeFloorplanInBluetoothSyncChange = viewModel::setIncludeFloorplanInBluetoothSync,
+                            onOpenWarehouseManager = { showWarehouseManager = true },
+                            onOpenBluetoothSyncForMap = { map -> bluetoothSyncTargetMapId = map.id },
+                        )
+                    }
+
                     composable<ItemInfoRoute> { backStackEntry ->
                         val route = backStackEntry.toRoute<ItemInfoRoute>()
                         val item = allCatalog.firstOrNull { it.upc == route.upc }
@@ -603,6 +663,7 @@ private fun BayRouteApp(
                             availableDepartments = availableDepartments,
                             gridWidth = activeFloorLayout.gridWidth,
                             gridHeight = activeFloorLayout.gridHeight,
+                            floorLayout = activeFloorLayout,
                             onSaveItemWithGridPin = viewModel::saveWarehouseItem,
                         )
                     }
@@ -705,7 +766,38 @@ private fun BayRouteApp(
                     applyCatalog = applyCatalog,
                 )
             },
+            onOpenBluetoothSync = { map -> bluetoothSyncTargetMapId = map.id },
         )
+    }
+
+    val btTargetMap: WarehouseMapEntity? = bluetoothSyncTargetMapId?.let { targetId ->
+        allMaps.firstOrNull { it.id == targetId }
+    }
+    if (btTargetMap != null) {
+        BluetoothSyncDialog(
+            map = btTargetMap,
+            itemCount = mapItemCounts[btTargetMap.id] ?: 0,
+            syncState = bluetoothSyncState,
+            defaultIncludeFloorplan = settings.includeFloorplanInBluetoothSync,
+            onDismiss = { bluetoothSyncTargetMapId = null },
+            onRefreshStatus = viewModel::refreshBluetoothStatus,
+            onStartDiscovery = viewModel::startBluetoothDiscovery,
+            onStopDiscovery = viewModel::stopBluetoothDiscovery,
+            onStartHosting = viewModel::startBluetoothHosting,
+            onStopHosting = viewModel::stopBluetoothHosting,
+            onRotatePin = viewModel::rotateBluetoothPin,
+            onApproveIncoming = viewModel::approveIncomingBluetoothSync,
+            onConnectAndSync = viewModel::syncCatalogOverBluetooth,
+        )
+    } else {
+        bluetoothSyncState.pendingIncomingRequest?.let { pendingReq ->
+            IncomingBluetoothApprovalDialog(
+                request = pendingReq,
+                targetMapName = activeMap?.name ?: "Active Floorplan",
+                onApprove = { viewModel.approveIncomingBluetoothSync(true) },
+                onReject = { viewModel.approveIncomingBluetoothSync(false) },
+            )
+        }
     }
 }
 
@@ -714,6 +806,7 @@ private fun NavItemIcon(
     icon: ImageVector,
     label: String,
     badgeCount: Int,
+    iconSize: androidx.compose.ui.unit.Dp = 24.dp,
 ) {
     if (badgeCount > 0) {
         BadgedBox(
@@ -723,9 +816,9 @@ private fun NavItemIcon(
                 }
             },
         ) {
-            Icon(imageVector = icon, contentDescription = label)
+            Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(iconSize))
         }
     } else {
-        Icon(imageVector = icon, contentDescription = label)
+        Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(iconSize))
     }
 }

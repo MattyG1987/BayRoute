@@ -18,6 +18,9 @@ import com.example.data.model.GridPoint
 import com.example.data.model.PositionType
 import com.example.data.preferences.CartPreferences
 import com.example.data.preferences.CartUserSettings
+import com.example.data.sync.BluetoothCatalogSyncManager
+import com.example.data.sync.BluetoothSyncUiState
+import com.example.data.sync.CatalogSyncMode
 import com.example.routing.CartRoutePlan
 import com.example.routing.FloorplanDetectionResult
 import com.example.routing.ResolvedStartOption
@@ -63,6 +66,7 @@ sealed interface UiEvent {
 class WarehouseViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository: WarehouseRepository
+    private val bluetoothSyncManager: BluetoothCatalogSyncManager
 
     val isDebugSeedAvailable: Boolean
 
@@ -70,10 +74,12 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
         val db = WarehouseDatabase.getInstance(application)
         val prefs = CartPreferences(application)
         repository = WarehouseRepository(db.warehouseDao(), prefs, application)
+        bluetoothSyncManager = BluetoothCatalogSyncManager(application, viewModelScope)
         isDebugSeedAvailable = repository.isDebugSeedAvailable()
         viewModelScope.launch {
             repository.ensureSeeded()
         }
+        bluetoothSyncManager.refreshStatus()
     }
 
     private val _searchQuery = MutableStateFlow("")
@@ -102,6 +108,8 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _selectedFloorZoneId = MutableStateFlow<String?>(null)
     val selectedFloorZoneId: StateFlow<String?> = _selectedFloorZoneId.asStateFlow()
+
+    val bluetoothSyncState: StateFlow<BluetoothSyncUiState> = bluetoothSyncManager.state
 
     private val _events = MutableSharedFlow<UiEvent>(extraBufferCapacity = 8)
     val events = _events.asSharedFlow()
@@ -794,5 +802,126 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun setRouteFlowColorHex(hex: String) {
         viewModelScope.launch { repository.setRouteFlowColorHex(hex) }
+    }
+
+    fun setControlScale(scale: Float) {
+        viewModelScope.launch { repository.setControlScale(scale) }
+    }
+
+    fun setMenuScale(scale: Float) {
+        viewModelScope.launch { repository.setMenuScale(scale) }
+    }
+
+    fun resetUiScaling() {
+        viewModelScope.launch {
+            repository.resetUiScaling()
+            _events.emit(UiEvent.ShowMessage("Reset interface scaling to 100%"))
+        }
+    }
+
+    fun setRequireBluetoothApproval(enabled: Boolean) {
+        viewModelScope.launch { repository.setRequireBluetoothApproval(enabled) }
+    }
+
+    fun setIncludeFloorplanInBluetoothSync(enabled: Boolean) {
+        viewModelScope.launch { repository.setIncludeFloorplanInBluetoothSync(enabled) }
+    }
+
+    fun refreshBluetoothStatus() {
+        bluetoothSyncManager.refreshStatus()
+    }
+
+    fun startBluetoothDiscovery() {
+        bluetoothSyncManager.startDiscovery()
+    }
+
+    fun stopBluetoothDiscovery() {
+        bluetoothSyncManager.stopDiscovery()
+    }
+
+    fun rotateBluetoothPin() {
+        bluetoothSyncManager.rotateHostingPin()
+    }
+
+    fun approveIncomingBluetoothSync(approved: Boolean) {
+        bluetoothSyncManager.approveIncomingSync(approved)
+    }
+
+    fun startBluetoothHosting(mapId: Long) {
+        val targetMap = allMaps.value.firstOrNull { it.id == mapId } ?: activeMap.value
+        val mapName = targetMap?.name ?: "Warehouse"
+        val storeCode = targetMap?.storeCode ?: "WH-01"
+        val requireApproval = userSettings.value.requireBluetoothApproval
+
+        bluetoothSyncManager.startHosting(
+            hostMapName = mapName,
+            hostStoreCode = storeCode,
+            requireApproval = requireApproval,
+        ) { peerName, incomingPayload ->
+            val result = repository.applyIncomingBluetoothSync(
+                mapId = mapId,
+                peerName = peerName,
+                localDeviceName = bluetoothSyncState.value.localDeviceName,
+                payload = incomingPayload,
+            )
+            _events.emit(
+                UiEvent.ShowMessage(
+                    "Bluetooth sync complete with $peerName (${result.first.mergedTotalCount} items)",
+                ),
+            )
+            result
+        }
+    }
+
+    fun stopBluetoothHosting() {
+        bluetoothSyncManager.stopHosting()
+    }
+
+    fun syncCatalogOverBluetooth(
+        mapId: Long,
+        peerAddress: String,
+        pairingPin: String,
+        mode: CatalogSyncMode,
+        includeFloorplan: Boolean,
+    ) {
+        viewModelScope.launch {
+            val map = repository.getMap(mapId)
+            val localName = bluetoothSyncState.value.localDeviceName
+            val payload = repository.buildBluetoothSyncPayload(
+                mapId = mapId,
+                senderDeviceName = localName,
+                includeFloorplan = includeFloorplan,
+                mergeMode = mode,
+            )
+            if (map == null || payload == null) {
+                _events.emit(UiEvent.ShowMessage("Could not load selected floorplan catalog"))
+                return@launch
+            }
+            bluetoothSyncManager.connectAndSyncWithPeer(
+                peerAddress = peerAddress,
+                pairingPin = pairingPin,
+                localMapName = map.name,
+                localStoreCode = map.storeCode,
+                payload = payload,
+            ) { peerName, returnedPayload ->
+                repository.applyBluetoothReturnCatalog(mapId, peerName, returnedPayload)
+            }.fold(
+                onSuccess = { summary ->
+                    _events.emit(
+                        UiEvent.ShowMessage(
+                            "Bluetooth sync with ${summary.peerName}: ${summary.mergedTotalCount} catalog items",
+                        ),
+                    )
+                },
+                onFailure = { err ->
+                    _events.emit(UiEvent.ShowMessage(err.message ?: "Bluetooth sync failed"))
+                },
+            )
+        }
+    }
+
+    override fun onCleared() {
+        bluetoothSyncManager.dispose()
+        super.onCleared()
     }
 }
