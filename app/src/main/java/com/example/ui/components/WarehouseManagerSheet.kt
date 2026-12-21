@@ -176,11 +176,11 @@ fun WarehouseManagerSheet(
                     )
                     Column {
                         Text(
-                            text = "Warehouse Maps & Catalogs",
+                            text = "Floor Maps",
                             style = MaterialTheme.typography.titleLarge,
                         )
                         Text(
-                            text = "Each warehouse keeps its own floor layout, custom map data, catalog & cart queue",
+                            text = "Each map has its own layout, catalog, and cart.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -200,7 +200,7 @@ fun WarehouseManagerSheet(
                 ) {
                     Icon(Icons.Rounded.AddBusiness, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("New Floor Map", maxLines = 1)
+                    Text("New Map", maxLines = 1)
                 }
                 OutlinedButton(
                     onClick = {
@@ -307,9 +307,9 @@ fun WarehouseManagerSheet(
                                     )
                                     Text(
                                         text = buildString {
-                                            append("$skuCount catalog SKUs • ${map.gridWidth}×${map.gridHeight} floor grid")
+                                            append("$skuCount items • ${map.gridWidth}×${map.gridHeight}")
                                             if (map.lastBluetoothSyncAt != null) {
-                                                append(" • Bluetooth Synced")
+                                                append(" • Synced")
                                             }
                                         },
                                         style = MaterialTheme.typography.bodySmall,
@@ -336,7 +336,7 @@ fun WarehouseManagerSheet(
                                 ) {
                                     Icon(Icons.Rounded.EditLocationAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Edit Floorplan", maxLines = 1)
+                                    Text("Edit Map", maxLines = 1)
                                 }
 
                                 if (!isActive) {
@@ -359,12 +359,12 @@ fun WarehouseManagerSheet(
                                         onDismiss()
                                     },
                                     modifier = Modifier
-                                        .size(40.dp)
+                                        .size(48.dp)
                                         .testTag("bluetooth_sync_map_button_${map.id}"),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Bluetooth,
-                                        contentDescription = "Bluetooth Catalog Sync",
+                                        contentDescription = "Bluetooth Sync",
                                         tint = if (map.lastBluetoothSyncAt != null) ReturnEmerald else MaterialTheme.colorScheme.primary,
                                     )
                                 }
@@ -372,7 +372,7 @@ fun WarehouseManagerSheet(
                                 IconButton(
                                     onClick = { exportingMap = map },
                                     modifier = Modifier
-                                        .size(40.dp)
+                                        .size(48.dp)
                                         .testTag("export_xml_map_button_${map.id}"),
                                 ) {
                                     Icon(Icons.Rounded.Code, contentDescription = "Export XML")
@@ -380,26 +380,26 @@ fun WarehouseManagerSheet(
 
                                 IconButton(
                                     onClick = { renamingMap = map },
-                                    modifier = Modifier.size(40.dp),
+                                    modifier = Modifier.size(48.dp),
                                 ) {
-                                    Icon(Icons.Rounded.Edit, contentDescription = "Rename warehouse")
+                                    Icon(Icons.Rounded.Edit, contentDescription = "Rename map")
                                 }
 
                                 IconButton(
                                     onClick = { onDuplicateMap(map) },
-                                    modifier = Modifier.size(40.dp),
+                                    modifier = Modifier.size(48.dp),
                                 ) {
-                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate warehouse and catalog")
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Duplicate map")
                                 }
 
                                 if (maps.size > 1) {
                                     IconButton(
                                         onClick = { deletingMap = map },
-                                        modifier = Modifier.size(40.dp),
+                                        modifier = Modifier.size(48.dp),
                                     ) {
                                         Icon(
                                             Icons.Rounded.DeleteOutline,
-                                            contentDescription = "Delete warehouse map",
+                                            contentDescription = "Delete map",
                                             tint = MaterialTheme.colorScheme.error,
                                         )
                                     }
@@ -445,7 +445,7 @@ fun WarehouseManagerSheet(
             title = { Text("Delete ${target.name}?") },
             text = {
                 Text(
-                    "This removes the floor layout, ${itemCounts[target.id] ?: 0} saved catalog items, and any pending 6-wheel cart entries for ${target.storeCode}. This cannot be undone.",
+                    "Deletes layout, ${itemCounts[target.id] ?: 0} items, and cart entries for ${target.storeCode}.",
                 )
             },
             confirmButton = {
@@ -644,7 +644,7 @@ private fun CreateWarehouseDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Open Floor Map Editor after creating",
+                        text = "Open editor after creating",
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.weight(1f),
                     )

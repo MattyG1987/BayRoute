@@ -261,17 +261,10 @@ fun ScanScreen(
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                             )
-                            Column {
-                                Text(
-                                    text = stringResource(R.string.scan_title),
-                                    style = MaterialTheme.typography.titleLarge,
-                                )
-                                Text(
-                                    text = "Offline ML Kit • Zero network required",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            Text(
+                                text = stringResource(R.string.scan_title),
+                                style = MaterialTheme.typography.titleLarge,
+                            )
                         }
                         FilledTonalButton(
                             onClick = onOpenCart,
@@ -526,7 +519,7 @@ fun ScanScreen(
                                     tint = MaterialTheme.colorScheme.primary,
                                 )
                                 Text(
-                                    text = "Type UPC / Test Warehouse Barcode",
+                                    text = "Type UPC / Barcode",
                                     style = MaterialTheme.typography.labelLarge,
                                 )
                             }
@@ -646,7 +639,7 @@ private fun ScannedMatchedCard(
                                 ) {
                                     Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(14.dp))
                                     Text(
-                                        text = "IN 6-WHEEL CART (x${state.quantityInCart})",
+                                        text = "IN CART (x${state.quantityInCart})",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     )
                                 }
@@ -707,16 +700,16 @@ private fun ScannedMatchedCard(
                 FilledTonalIconButton(
                     onClick = onOpenItemInfo,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(48.dp)
                         .testTag("scan_open_item_info_button"),
                 ) {
-                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Open item info and POS barcode")
+                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = "Item barcode")
                 }
                 FilledTonalIconButton(
                     onClick = onEditLocation,
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
-                    Icon(Icons.Rounded.EditLocationAlt, contentDescription = "Edit shelf location")
+                    Icon(Icons.Rounded.EditLocationAlt, contentDescription = "Edit location")
                 }
             }
         }
@@ -771,7 +764,7 @@ private fun UnknownUpcCard(
                 color = MaterialTheme.colorScheme.primary,
             )
             Text(
-                text = "Assign its warehouse department, aisle, and shelf/endcap offline so future scans find it immediately.",
+                text = "Add its aisle and shelf so future scans find it.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -936,15 +929,15 @@ private fun TabletReadyScannerCard(
                     tint = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = "Ready for Warehouse Scan",
+                    text = "Ready to Scan",
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
             Text(
                 text = if (continuousScanToCart) {
-                    "Scanned items are automatically queued onto your 6-wheel cart and sorted into the shortest floor route."
+                    "Scans go straight into your cart and update the route."
                 } else {
-                    "Quick Lookup mode active — scan any UPC, EAN, ITF-14, Code 128, or Code 39 tag to check its aisle and shelf."
+                    "Scan any barcode to check its aisle and shelf."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -957,11 +950,11 @@ private fun TabletReadyScannerCard(
             ) {
                 Icon(Icons.Rounded.Keyboard, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Enter Barcode / SKU Manually")
+                Text("Type Barcode")
             }
             if (quickSamples.isNotEmpty()) {
                 Text(
-                    text = "QUICK OFFLINE CATALOG LOOKUPS",
+                    text = "QUICK LOOKUP",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

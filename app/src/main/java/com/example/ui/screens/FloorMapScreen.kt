@@ -923,7 +923,7 @@ private fun TabletMapSupportingPanel(
                     ) {
                         Icon(Icons.Rounded.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Open POS Barcode & Item Info")
+                        Text("Item Barcode")
                     }
                 }
             }

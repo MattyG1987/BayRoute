@@ -97,8 +97,6 @@ class WarehouseRepository(
         }
     }
 
-    fun observeMap(mapId: Long): Flow<WarehouseMapEntity?> = dao.observeMapById(mapId)
-
     suspend fun getMap(mapId: Long): WarehouseMapEntity? = dao.getMapById(mapId)
 
     suspend fun createMap(
@@ -568,10 +566,6 @@ class WarehouseRepository(
 
     suspend fun updateItemCoordinates(mapId: Long, upc: String, gridX: Int, gridY: Int) {
         dao.updateItemCoordinates(mapId, upc, gridX, gridY, System.currentTimeMillis())
-    }
-
-    suspend fun deleteCustomItem(mapId: Long, upc: String) {
-        dao.deleteCustomItem(mapId, upc)
     }
 
     suspend fun addToCart(mapId: Long, upc: String, incrementBy: Int = 1): Int {

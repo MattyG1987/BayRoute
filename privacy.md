@@ -4,11 +4,11 @@ This privacy policy applies to the BayRoute app for mobile devices, together wit
 
 ## What information does the Application obtain and how is it used?
 
-The Application does not collect, log, or store any personal information when you download and use it. Registration is not required. If the Application is used with an active internet connection, technical protocol data (such as your ephemeral IP address) is transmitted to facilitate network connectivity, but this data is not retained or used for tracking.
+The Application works offline and does not collect, log, transmit, or store any personal information on external servers. Registration is not required, and the Application does not request internet or location permissions. Camera access is used strictly on-device to scan barcodes, and optional Bluetooth sync connects directly to paired devices nearby to transfer catalog and floorplan data.
 
 ## Does the Application collect precise real time location information of the device?
 
-This Application does not collect precise information about the location of your mobile device.
+This Application does not request location permissions or collect information about the location of your mobile device.
 
 ## Do third parties see and/or have access to information obtained by the Application?
 

@@ -193,7 +193,7 @@ fun CartScreen(
                         ) {
                             Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Scan Returned Items")
+                            Text("Scan Items")
                         }
                     }
                 }
@@ -221,7 +221,7 @@ fun CartScreen(
                             style = MaterialTheme.typography.headlineSmall,
                         )
                         Text(
-                            text = "$pendingEntriesCount active SKUs (${routePlan.stops.size} stops) • $totalUnits total units",
+                            text = "${routePlan.stops.size} stops • $totalUnits units",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -241,7 +241,7 @@ fun CartScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "${returnedEntries.size} of ${cartItems.size} shelved",
+                                text = "${returnedEntries.size}/${cartItems.size} done",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = if (pendingEntriesCount == 0) ReturnEmerald else MaterialTheme.colorScheme.onSurface,
                             )
@@ -257,7 +257,7 @@ fun CartScreen(
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Text(
-                                        text = "~${routePlan.estimatedMinutes} min route",
+                                        text = "~${routePlan.estimatedMinutes} min",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.primary,
                                     )
@@ -273,7 +273,7 @@ fun CartScreen(
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
-                                    text = "Next leg resumes from: $prevItem",
+                                    text = "From: $prevItem",
                                     style = MaterialTheme.typography.labelMedium,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                     maxLines = 2,
@@ -297,7 +297,7 @@ fun CartScreen(
                         HorizontalDivider()
 
                         Text(
-                            text = "ROUTE PREFERENCES",
+                            text = "ROUTE",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -451,7 +451,7 @@ fun CartScreen(
                     if (routePlan.stops.isNotEmpty()) {
                         item(key = "header_optimal_route") {
                             Text(
-                                text = "OPTIMAL WALKING ORDER (${routePlan.stops.size} STOPS)",
+                                text = "ROUTE ORDER (${routePlan.stops.size})",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(vertical = 2.dp),
@@ -491,7 +491,7 @@ fun CartScreen(
                         item(key = "header_returned") {
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "RETURNED TO SHELVES (${returnedEntries.size})",
+                                text = "DONE (${returnedEntries.size})",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = ReturnEmerald,
                                 modifier = Modifier.padding(vertical = 2.dp),
@@ -522,8 +522,8 @@ fun CartScreen(
     if (showClearAllDialog) {
         AlertDialog(
             onDismissRequest = { showClearAllDialog = false },
-            title = { Text("Clear 6-Wheel Cart?") },
-            text = { Text("Remove all ${cartItems.size} items from your active return queue?") },
+            title = { Text("Clear Cart?") },
+            text = { Text("Remove all ${cartItems.size} items from your queue?") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -587,9 +587,9 @@ private fun CartSummaryHeader(
                     )
                     Text(
                         text = if (cartItemsCount == 0) {
-                            "Ready to load return items"
+                            "No items queued"
                         } else {
-                            "$pendingEntriesCount active SKUs ($stopsCount stops) • $totalUnits total units"
+                            "$stopsCount stops • $totalUnits units"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -624,7 +624,7 @@ private fun CartSummaryHeader(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "$returnedCount of $cartItemsCount items shelved",
+                        text = "$returnedCount/$cartItemsCount done",
                         style = MaterialTheme.typography.labelMedium,
                         color = if (pendingEntriesCount == 0) ReturnEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -643,7 +643,7 @@ private fun CartSummaryHeader(
                                 text = if (resumedFromItemName != null) {
                                     "~$estimatedMinutes min from ${resumedFromItemName.take(14)}"
                                 } else {
-                                    "~$estimatedMinutes min optimal route"
+                                    "~$estimatedMinutes min"
                                 },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
@@ -739,7 +739,7 @@ private fun CartReturnGrid(
                 span = { GridItemSpan(maxLineSpan) },
             ) {
                 Text(
-                    text = "OPTIMAL WALKING ORDER (${routePlan.stops.size} STOPS)",
+                    text = "ROUTE ORDER (${routePlan.stops.size})",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(vertical = 2.dp),
@@ -780,7 +780,7 @@ private fun CartReturnGrid(
                 span = { GridItemSpan(maxLineSpan) },
             ) {
                 Text(
-                    text = "RETURNED TO SHELVES (${returnedEntries.size})",
+                    text = "DONE (${returnedEntries.size})",
                     style = MaterialTheme.typography.labelMedium,
                     color = ReturnEmerald,
                     modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
@@ -930,7 +930,7 @@ private fun CartReturnCard(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
                                 onClick = { onUpdateQuantity(entry.cartEntry.quantity - 1) },
-                                modifier = Modifier.size(44.dp),
+                                modifier = Modifier.size(48.dp),
                             ) {
                                 Icon(Icons.Rounded.Remove, contentDescription = "Decrease quantity", modifier = Modifier.size(18.dp))
                             }
@@ -941,7 +941,7 @@ private fun CartReturnCard(
                             )
                             IconButton(
                                 onClick = { onUpdateQuantity(entry.cartEntry.quantity + 1) },
-                                modifier = Modifier.size(44.dp),
+                                modifier = Modifier.size(48.dp),
                             ) {
                                 Icon(Icons.Rounded.Add, contentDescription = "Increase quantity", modifier = Modifier.size(18.dp))
                             }

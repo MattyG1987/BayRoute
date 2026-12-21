@@ -206,8 +206,9 @@ class MultiMapDatabaseRobolectricTest {
             includeCatalog = true,
         )!!
         val parsedBundle = com.example.data.WarehouseXmlCodec.parseFromXml(exportedXml)
-        assertEquals(listOf("East Staging Gate"), parsedBundle.layout!!.startLocations.map { it.label })
-        assertEquals("start_east_desk", parsedBundle.layout!!.defaultStartLocationId)
+        val parsedLayout = parsedBundle.layout!!
+        assertEquals(listOf("East Staging Gate"), parsedLayout.startLocations.map { it.label })
+        assertEquals("start_east_desk", parsedLayout.defaultStartLocationId)
 
         val importedMapId = repository.importXmlBundle(
             bundle = parsedBundle,

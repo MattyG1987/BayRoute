@@ -309,8 +309,6 @@ class NewFeaturesRobolectricTest {
                     defaultIncludeFloorplan = false,
                     onDismiss = {},
                     onRefreshStatus = {},
-                    onStartDiscovery = {},
-                    onStopDiscovery = {},
                     onStartHosting = {},
                     onStopHosting = {},
                     onRotatePin = {},

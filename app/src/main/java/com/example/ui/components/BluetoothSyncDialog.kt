@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import android.bluetooth.BluetoothAdapter
 import android.content.Intent
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -11,7 +12,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,14 +23,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BluetoothConnected
-import androidx.compose.material.icons.rounded.BluetoothSearching
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -60,6 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -86,8 +86,6 @@ fun BluetoothSyncDialog(
     defaultIncludeFloorplan: Boolean,
     onDismiss: () -> Unit,
     onRefreshStatus: () -> Unit,
-    onStartDiscovery: () -> Unit,
-    onStopDiscovery: () -> Unit,
     onStartHosting: (Long) -> Unit,
     onStopHosting: () -> Unit,
     onRotatePin: () -> Unit,
@@ -100,7 +98,7 @@ fun BluetoothSyncDialog(
         includeFloorplan: Boolean,
     ) -> Unit,
 ) {
-    // 0 = Host / Receive, 1 = Send / Sync
+    val context = LocalContext.current
     var activeTab by remember { mutableIntStateOf(0) }
     var selectedPeer by remember { mutableStateOf<BluetoothPeerDevice?>(null) }
     var pinInput by remember { mutableStateOf("") }
@@ -113,22 +111,7 @@ fun BluetoothSyncDialog(
         onRefreshStatus()
     }
 
-    val discoveryPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions(),
-    ) { grantedMap ->
-        onRefreshStatus()
-        if (grantedMap.values.all { it }) {
-            onStartDiscovery()
-        }
-    }
-
     val enableBluetoothLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult(),
-    ) {
-        onRefreshStatus()
-    }
-
-    val discoverableLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult(),
     ) {
         onRefreshStatus()
@@ -138,24 +121,10 @@ fun BluetoothSyncDialog(
         onRefreshStatus()
     }
 
-    val combinedPeers = remember(syncState.pairedDevices, syncState.discoveredDevices) {
-        val byAddr = LinkedHashMap<String, BluetoothPeerDevice>()
-        syncState.pairedDevices.forEach { byAddr[it.address.uppercase()] = it }
-        syncState.discoveredDevices.forEach { dev ->
-            if (!byAddr.containsKey(dev.address.uppercase())) {
-                byAddr[dev.address.uppercase()] = dev
-            }
-        }
-        byAddr.values.toList()
-    }
-
     AlertDialog(
-        onDismissRequest = {
-            onStopDiscovery()
-            onDismiss()
-        },
+        onDismissRequest = onDismiss,
         modifier = Modifier
-            .widthIn(max = 560.dp)
+            .widthIn(max = 540.dp)
             .testTag("bluetooth_sync_dialog"),
         icon = {
             Icon(
@@ -170,9 +139,9 @@ fun BluetoothSyncDialog(
         },
         title = {
             Column {
-                Text("Encrypted Bluetooth Catalog Sync")
+                Text("Bluetooth Sync")
                 Text(
-                    text = "${map.name} (${map.storeCode}) • $itemCount items",
+                    text = "${map.name} • $itemCount items",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -185,7 +154,6 @@ fun BluetoothSyncDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                // Local security badge
                 Surface(
                     color = ReturnEmeraldBgLight.copy(alpha = 0.55f),
                     shape = RoundedCornerShape(12.dp),
@@ -204,7 +172,7 @@ fun BluetoothSyncDialog(
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            text = "Offline peer-to-peer RFCOMM with 6-digit single-session security code & HMAC-SHA256 verification. Zero cloud accounts.",
+                            text = "Offline encrypted sync • 6-digit one-time code",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -213,8 +181,8 @@ fun BluetoothSyncDialog(
 
                 map.lastBluetoothSyncAt?.let { syncedMs ->
                     Text(
-                        text = "Last Bluetooth sync: ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(syncedMs))}" +
-                            if (!map.lastSyncedPeerName.isNullOrBlank()) " with ${map.lastSyncedPeerName}" else "",
+                        text = "Last sync: ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(syncedMs))}" +
+                            if (!map.lastSyncedPeerName.isNullOrBlank()) " (${map.lastSyncedPeerName})" else "",
                         style = MaterialTheme.typography.labelSmall,
                         color = ReturnEmerald,
                     )
@@ -227,7 +195,7 @@ fun BluetoothSyncDialog(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            text = "Bluetooth hardware is not available on this device. You can still use offline XML Export & Import in Warehouse Maps.",
+                            text = "Bluetooth unavailable. Use XML export/import in Floor Maps.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                             modifier = Modifier.padding(12.dp),
@@ -245,12 +213,9 @@ fun BluetoothSyncDialog(
                                 modifier = Modifier.padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                Text("Bluetooth Access Needed", style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    text = "Bluetooth Permissions Needed",
-                                    style = MaterialTheme.typography.titleSmall,
-                                )
-                                Text(
-                                    text = "Allow Nearby Devices access so BayRoute can listen for or connect to a coworker's paired device offline.",
+                                    text = "Needed to connect to paired devices offline.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -264,7 +229,7 @@ fun BluetoothSyncDialog(
                                         .fillMaxWidth()
                                         .testTag("bluetooth_grant_permission_button"),
                                 ) {
-                                    Text("Grant Bluetooth Permission")
+                                    Text("Allow Bluetooth")
                                 }
                             }
                         }
@@ -279,10 +244,7 @@ fun BluetoothSyncDialog(
                                 modifier = Modifier.padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text(
-                                    text = "Bluetooth Is Turned Off",
-                                    style = MaterialTheme.typography.titleSmall,
-                                )
+                                Text("Bluetooth Off", style = MaterialTheme.typography.titleSmall)
                                 Button(
                                     onClick = {
                                         enableBluetoothLauncher.launch(
@@ -291,7 +253,7 @@ fun BluetoothSyncDialog(
                                     },
                                     modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Text("Enable Bluetooth")
+                                    Text("Turn On Bluetooth")
                                 }
                             }
                         }
@@ -304,7 +266,7 @@ fun BluetoothSyncDialog(
                             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                             modifier = Modifier.testTag("bt_mode_host_tab"),
                         ) {
-                            Text("Receive (Host)")
+                            Text("Receive")
                         }
                         SegmentedButton(
                             selected = activeTab == 1,
@@ -312,14 +274,13 @@ fun BluetoothSyncDialog(
                             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                             modifier = Modifier.testTag("bt_mode_send_tab"),
                         ) {
-                            Text("Send / Merge")
+                            Text("Send")
                         }
                     }
 
                     if (activeTab == 0) {
-                        // HOST / RECEIVE MODE
                         Text(
-                            text = "Start an encrypted listener on this phone, then share the 6-digit security code with your coworker's phone.",
+                            text = "Pair phones once in Android Bluetooth settings, then share this 6-digit code.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -333,7 +294,7 @@ fun BluetoothSyncDialog(
                             ) {
                                 Column(
                                     modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
                                     Row(
@@ -346,10 +307,7 @@ fun BluetoothSyncDialog(
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(18.dp),
                                         )
-                                        Text(
-                                            text = "One-Time Security Code",
-                                            style = MaterialTheme.typography.labelLarge,
-                                        )
+                                        Text("Sync Code", style = MaterialTheme.typography.labelLarge)
                                     }
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -371,12 +329,12 @@ fun BluetoothSyncDialog(
                                         IconButton(onClick = onRotatePin) {
                                             Icon(
                                                 Icons.Rounded.Refresh,
-                                                contentDescription = "Generate new security code",
+                                                contentDescription = "New code",
                                             )
                                         }
                                     }
                                     Text(
-                                        text = "Listening as \"${syncState.localDeviceName}\" for ${map.storeCode}",
+                                        text = "${syncState.localDeviceName} • ${map.storeCode}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -389,17 +347,15 @@ fun BluetoothSyncDialog(
                             ) {
                                 OutlinedButton(
                                     onClick = {
-                                        val intent = Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).apply {
-                                            putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120)
+                                        runCatching {
+                                            context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
                                         }
-                                        discoverableLauncher.launch(intent)
                                     },
-                                    enabled = syncState.hasRequiredPermissions,
                                     modifier = Modifier.weight(1f),
                                 ) {
-                                    Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Discoverable (2m)", maxLines = 1)
+                                    Text("BT Settings", maxLines = 1)
                                 }
                                 FilledTonalButton(
                                     onClick = onStopHosting,
@@ -422,52 +378,42 @@ fun BluetoothSyncDialog(
                             ) {
                                 Icon(Icons.Rounded.Security, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Start Encrypted Listener")
+                                Text("Start Listening")
                             }
                         }
                     } else {
-                        // CLIENT / SEND & MERGE MODE
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "Select Coworker Device",
+                                text = "Paired Devices",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.primary,
                             )
                             OutlinedButton(
                                 onClick = {
-                                    if (syncState.isDiscovering) {
-                                        onStopDiscovery()
-                                    } else if (syncState.hasRequiredPermissions) {
-                                        discoveryPermissionLauncher.launch(
-                                            BluetoothCatalogSyncManager.requiredDiscoveryPermissions(),
-                                        )
-                                    } else {
-                                        discoveryPermissionLauncher.launch(
-                                            BluetoothCatalogSyncManager.requiredDiscoveryPermissions(),
-                                        )
+                                    runCatching {
+                                        context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
                                     }
                                 },
-                                enabled = syncState.isBluetoothEnabled,
-                                modifier = Modifier.testTag("bt_scan_nearby_button"),
+                                modifier = Modifier.testTag("bt_open_settings_button"),
                             ) {
-                                Icon(Icons.Rounded.BluetoothSearching, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.Settings, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (syncState.isDiscovering) "Stop Scan" else "Scan Nearby")
+                                Text("Pair Device")
                             }
                         }
 
-                        if (combinedPeers.isEmpty()) {
+                        if (syncState.pairedDevices.isEmpty()) {
                             Surface(
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
-                                    text = "No paired Bluetooth devices found. Pair both phones in Android Bluetooth settings or tap Scan Nearby.",
+                                    text = "No paired devices yet. Tap Pair Device, then reopen.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(12.dp),
@@ -475,7 +421,7 @@ fun BluetoothSyncDialog(
                             }
                         } else {
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                combinedPeers.forEach { peer ->
+                                syncState.pairedDevices.forEach { peer ->
                                     val isSelected = selectedPeer?.address.equals(peer.address, ignoreCase = true)
                                     Surface(
                                         onClick = { selectedPeer = peer },
@@ -504,7 +450,7 @@ fun BluetoothSyncDialog(
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
                                                 Text(
-                                                    text = "${peer.address} • ${if (peer.isBonded) "Paired" else "Nearby"}",
+                                                    text = peer.address,
                                                     style = MonoCodeStyle,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
@@ -525,11 +471,6 @@ fun BluetoothSyncDialog(
 
                         HorizontalDivider()
 
-                        Text(
-                            text = "Sync Mode",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -555,14 +496,7 @@ fun BluetoothSyncDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Include floorplan layout", style = MaterialTheme.typography.bodyMedium)
-                                Text(
-                                    text = "Sync racks, walls, start points & custom tags along with catalog items",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
+                            Text("Include floorplan layout", style = MaterialTheme.typography.bodyMedium)
                             Switch(
                                 checked = includeFloorplan,
                                 onCheckedChange = { includeFloorplan = it },
@@ -572,8 +506,8 @@ fun BluetoothSyncDialog(
                         OutlinedTextField(
                             value = pinInput,
                             onValueChange = { pinInput = SecurityValidators.normalizePairingPin(it) },
-                            label = { Text("6-Digit Security Code from Host Phone") },
-                            placeholder = { Text("e.g. 482915") },
+                            label = { Text("6-Digit Code") },
+                            placeholder = { Text("482915") },
                             singleLine = true,
                             textStyle = MonoCodeStyle,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -613,7 +547,7 @@ fun BluetoothSyncDialog(
                             } else {
                                 Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Connect & Sync via Bluetooth")
+                                Text("Sync Now")
                             }
                         }
                     }
@@ -669,12 +603,7 @@ fun BluetoothSyncDialog(
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = {
-                    onStopDiscovery()
-                    onDismiss()
-                },
-            ) {
+            TextButton(onClick = onDismiss) {
                 Text("Close")
             }
         },
@@ -705,10 +634,9 @@ fun IncomingBluetoothApprovalCard(
                 color = MaterialTheme.colorScheme.onTertiaryContainer,
             )
             Text(
-                text = "From: ${request.peerDeviceName}\n" +
-                    "Source: ${request.sourceMapName} (${request.sourceStoreCode})\n" +
-                    "Payload: ${request.itemCount} items • ${request.mergeMode.label}" +
-                    if (request.includeFloorplan) "\nIncludes floorplan layout update" else "",
+                text = "${request.peerDeviceName} • ${request.sourceMapName}\n" +
+                    "${request.itemCount} items • ${request.mergeMode.label}" +
+                    if (request.includeFloorplan) " • +Floorplan" else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onTertiaryContainer,
             )
@@ -728,7 +656,7 @@ fun IncomingBluetoothApprovalCard(
                         .weight(1f)
                         .testTag("incoming_bt_accept_button"),
                 ) {
-                    Text("Accept & Apply")
+                    Text("Accept")
                 }
             }
         }
@@ -745,33 +673,27 @@ fun IncomingBluetoothApprovalDialog(
     AlertDialog(
         onDismissRequest = onReject,
         modifier = Modifier
-            .widthIn(max = 460.dp)
+            .widthIn(max = 440.dp)
             .testTag("incoming_bt_approval_dialog"),
         icon = {
             Icon(Icons.Rounded.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
         },
         title = { Text("Approve Incoming Bluetooth Sync?") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 Text(
-                    text = "A verified peer authenticated with your 6-digit security code and HMAC signature:",
+                    text = "From: ${request.peerDeviceName}\n" +
+                        "Source: ${request.sourceMapName} (${request.sourceStoreCode})\n" +
+                        "Into: $targetMapName\n" +
+                        "${request.itemCount} items • ${request.mergeMode.label}" +
+                        if (request.includeFloorplan) "\nIncludes floorplan" else "",
                     style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(12.dp),
                 )
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = "Device: ${request.peerDeviceName}\n" +
-                            "Source: ${request.sourceMapName} (${request.sourceStoreCode})\n" +
-                            "Target Floorplan: $targetMapName\n" +
-                            "Items: ${request.itemCount} • ${request.mergeMode.label}" +
-                            if (request.includeFloorplan) "\nIncludes floorplan layout update" else "",
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(12.dp),
-                    )
-                }
             }
         },
         confirmButton = {
@@ -779,7 +701,7 @@ fun IncomingBluetoothApprovalDialog(
                 onClick = onApprove,
                 modifier = Modifier.testTag("incoming_bt_dialog_accept_button"),
             ) {
-                Text("Accept & Merge")
+                Text("Accept")
             }
         },
         dismissButton = {

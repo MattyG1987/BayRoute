@@ -144,7 +144,7 @@ fun ItemInfoScreen(
                     }
                     Column {
                         Text(
-                            text = "Item Info & POS Barcode",
+                            text = "Item Details",
                             style = MaterialTheme.typography.titleMedium,
                         )
                         if (item != null) {
@@ -181,7 +181,7 @@ fun ItemInfoScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = "Item not found in local database",
+                    text = "Item not found",
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Spacer(modifier = Modifier.height(12.dp))
@@ -332,7 +332,7 @@ internal fun ItemDetailsAndActionsSection(
             ) {
                 Column {
                     Text(
-                        text = "PRIMARY UPC",
+                        text = "UPC",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -343,7 +343,7 @@ internal fun ItemDetailsAndActionsSection(
                 }
                 Column {
                     Text(
-                        text = "CLUB ITEM #",
+                        text = "SKU",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -374,7 +374,7 @@ internal fun ItemDetailsAndActionsSection(
         ) {
             Icon(Icons.Rounded.Map, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Route on Map")
+            Text("Show on Map")
         }
         FilledTonalButton(
             onClick = onAddToCart,
@@ -384,7 +384,7 @@ internal fun ItemDetailsAndActionsSection(
         ) {
             Icon(Icons.Rounded.AddShoppingCart, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text(if (qtyInCart > 0) "6-Wheel ($qtyInCart) +1" else "Add to 6-Wheel")
+            Text(if (qtyInCart > 0) "Cart ($qtyInCart) +" else "Add to Cart")
         }
     }
 
@@ -394,7 +394,7 @@ internal fun ItemDetailsAndActionsSection(
     ) {
         Icon(Icons.Rounded.EditLocationAlt, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(8.dp))
-        Text("Update Shelf / Aisle / Endcap")
+        Text("Update Location")
     }
 }
 

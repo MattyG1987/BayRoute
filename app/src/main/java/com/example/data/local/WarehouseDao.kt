@@ -19,9 +19,6 @@ interface WarehouseDao {
     suspend fun getAllMaps(): List<WarehouseMapEntity>
 
     @Query("SELECT * FROM warehouse_maps WHERE id = :mapId LIMIT 1")
-    fun observeMapById(mapId: Long): Flow<WarehouseMapEntity?>
-
-    @Query("SELECT * FROM warehouse_maps WHERE id = :mapId LIMIT 1")
     suspend fun getMapById(mapId: Long): WarehouseMapEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -101,9 +98,6 @@ interface WarehouseDao {
         """,
     )
     suspend fun updateItemCoordinates(mapId: Long, upc: String, gridX: Int, gridY: Int, updatedAt: Long)
-
-    @Query("DELETE FROM warehouse_items WHERE mapId = :mapId AND upc = :upc AND isCustom = 1")
-    suspend fun deleteCustomItem(mapId: Long, upc: String)
 
     @Query("DELETE FROM warehouse_items WHERE mapId = :mapId")
     suspend fun deleteAllItemsForMap(mapId: Long)

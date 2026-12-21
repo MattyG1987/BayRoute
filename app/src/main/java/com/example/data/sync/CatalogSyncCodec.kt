@@ -15,16 +15,16 @@ import java.nio.charset.StandardCharsets
 
 enum class CatalogSyncMode(val label: String, val description: String) {
     SMART_MERGE(
-        label = "Two-Way Smart Merge",
-        description = "Merges both catalogs by UPC keeping newest edits, then updates both phones.",
+        label = "Two-Way Merge",
+        description = "Combines both lists by UPC, keeping newest edits on both phones.",
     ),
     SEND_MERGE_ONLY(
-        label = "Send & Update Receiver",
-        description = "Sends this floorplan catalog to the coworker phone keeping newest items by UPC.",
+        label = "Send & Merge",
+        description = "Updates the other phone, keeping newest edits by UPC.",
     ),
     PUSH_OVERWRITE(
-        label = "Send & Replace Target",
-        description = "Replaces the coworker floorplan catalog with this device's exact item list.",
+        label = "Replace Target",
+        description = "Overwrites the other phone with this device's list.",
     ),
 }
 

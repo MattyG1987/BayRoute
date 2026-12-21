@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,7 +34,6 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -56,8 +54,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.data.local.WarehouseMapEntity
 import com.example.data.preferences.CartUserSettings
 import com.example.data.preferences.MAX_UI_SCALE
@@ -72,11 +71,11 @@ import com.example.ui.theme.ReturnEmeraldBgLight
 import com.example.ui.theme.rememberAdaptiveLayoutSpec
 import java.text.DateFormat
 import java.util.Date
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val scalePresetPercents = listOf(85, 100, 115, 130)
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     settings: CartUserSettings,
@@ -112,7 +111,6 @@ fun SettingsScreen(
         val useTwoColumns = adaptive.useSideBySidePanes && maxWidth >= 680.dp
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Header
             Surface(
                 color = MaterialTheme.colorScheme.surface,
                 tonalElevation = 2.dp,
@@ -125,32 +123,17 @@ fun SettingsScreen(
                             vertical = adaptive.headerVerticalPadding,
                         ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                        Column {
-                            Text(
-                                text = "Preferences & Sync",
-                                style = MaterialTheme.typography.titleLarge,
-                            )
-                            Text(
-                                text = "Interface scaling, route theme, scanner & encrypted Bluetooth sync",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = "Settings",
+                        style = MaterialTheme.typography.titleLarge,
+                    )
                 }
             }
 
@@ -168,7 +151,7 @@ fun SettingsScreen(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        InterfaceScalingSection(
+                        ScalingCard(
                             controlScale = settings.controlScale,
                             menuScale = settings.menuScale,
                             controlPct = controlPct,
@@ -177,7 +160,7 @@ fun SettingsScreen(
                             onMenuScaleChange = onMenuScaleChange,
                             onResetScaling = onResetScaling,
                         )
-                        DisplayAndRouteSection(
+                        DisplayCard(
                             darkOverride = settings.highContrastDarkMode,
                             routeFlowColorHex = settings.routeFlowColorHex,
                             onDarkModeOverrideChange = onDarkModeOverrideChange,
@@ -190,7 +173,7 @@ fun SettingsScreen(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        BluetoothSyncSection(
+                        BluetoothSyncCard(
                             activeMap = activeMap,
                             allMaps = allMaps,
                             mapItemCounts = mapItemCounts,
@@ -199,11 +182,11 @@ fun SettingsScreen(
                             onIncludeFloorplanChange = onIncludeFloorplanInBluetoothSyncChange,
                             onOpenBluetoothSyncForMap = onOpenBluetoothSyncForMap,
                         )
-                        OfflineSecuritySection(
+                        SecurityCard(
                             requireApproval = settings.requireBluetoothApproval,
                             onRequireApprovalChange = onRequireBluetoothApprovalChange,
                         )
-                        ScannerAndCartSection(
+                        ScannerCartCard(
                             continuousScanToCart = settings.continuousScanToCart,
                             coldPriorityFirst = settings.coldPriorityFirst,
                             activeMapName = activeMap?.name ?: "Main Warehouse",
@@ -211,6 +194,7 @@ fun SettingsScreen(
                             onColdPriorityChange = onColdPriorityChange,
                             onOpenWarehouseManager = onOpenWarehouseManager,
                         )
+                        BetaFooter()
                     }
                 }
             } else {
@@ -222,7 +206,7 @@ fun SettingsScreen(
                         .padding(adaptive.contentPadding),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    InterfaceScalingSection(
+                    ScalingCard(
                         controlScale = settings.controlScale,
                         menuScale = settings.menuScale,
                         controlPct = controlPct,
@@ -232,7 +216,7 @@ fun SettingsScreen(
                         onResetScaling = onResetScaling,
                         modifier = Modifier.widthIn(max = 680.dp),
                     )
-                    BluetoothSyncSection(
+                    BluetoothSyncCard(
                         activeMap = activeMap,
                         allMaps = allMaps,
                         mapItemCounts = mapItemCounts,
@@ -242,19 +226,19 @@ fun SettingsScreen(
                         onOpenBluetoothSyncForMap = onOpenBluetoothSyncForMap,
                         modifier = Modifier.widthIn(max = 680.dp),
                     )
-                    OfflineSecuritySection(
+                    SecurityCard(
                         requireApproval = settings.requireBluetoothApproval,
                         onRequireApprovalChange = onRequireBluetoothApprovalChange,
                         modifier = Modifier.widthIn(max = 680.dp),
                     )
-                    DisplayAndRouteSection(
+                    DisplayCard(
                         darkOverride = settings.highContrastDarkMode,
                         routeFlowColorHex = settings.routeFlowColorHex,
                         onDarkModeOverrideChange = onDarkModeOverrideChange,
                         onRouteColorChange = onRouteColorChange,
                         modifier = Modifier.widthIn(max = 680.dp),
                     )
-                    ScannerAndCartSection(
+                    ScannerCartCard(
                         continuousScanToCart = settings.continuousScanToCart,
                         coldPriorityFirst = settings.coldPriorityFirst,
                         activeMapName = activeMap?.name ?: "Main Warehouse",
@@ -263,6 +247,7 @@ fun SettingsScreen(
                         onOpenWarehouseManager = onOpenWarehouseManager,
                         modifier = Modifier.widthIn(max = 680.dp),
                     )
+                    BetaFooter(modifier = Modifier.widthIn(max = 680.dp))
                 }
             }
         }
@@ -270,7 +255,89 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun InterfaceScalingSection(
+private fun SettingsCardFrame(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun ScaleControlBlock(
+    title: String,
+    percent: Int,
+    value: Float,
+    sliderTag: String,
+    stepperPrefix: String,
+    stepperLabel: String,
+    onValueChange: (Float) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = "$percent%",
+                style = MonoCodeStyle.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = MIN_UI_SCALE..MAX_UI_SCALE,
+            steps = 9,
+            modifier = Modifier.testTag(sliderTag),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            NumericStepperBox(
+                label = stepperLabel,
+                value = percent,
+                min = 85,
+                max = 135,
+                onValueChange = { pct -> onValueChange((pct / 100f).coerceIn(MIN_UI_SCALE, MAX_UI_SCALE)) },
+                testTagPrefix = stepperPrefix,
+                modifier = Modifier.weight(1f),
+            )
+            Row(
+                modifier = Modifier
+                    .weight(1.2f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                scalePresetPercents.forEach { preset ->
+                    FilterChip(
+                        selected = abs(percent - preset) <= 2,
+                        onClick = { onValueChange(preset / 100f) },
+                        label = { Text("$preset%") },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScalingCard(
     controlScale: Float,
     menuScale: Float,
     controlPct: Int,
@@ -280,191 +347,56 @@ private fun InterfaceScalingSection(
     onResetScaling: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val adaptive = rememberAdaptiveLayoutSpec()
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("settings_scaling_card"),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+    SettingsCardFrame(modifier = modifier.testTag("settings_scaling_card")) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(Icons.Rounded.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Text("Interface & Control Scaling", style = MaterialTheme.typography.titleMedium)
-                }
-                TextButton(
-                    onClick = onResetScaling,
-                    modifier = Modifier.testTag("settings_reset_scale_button"),
-                ) {
-                    Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Reset 100%")
-                }
+                Icon(Icons.Rounded.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Text("Scaling", style = MaterialTheme.typography.titleMedium)
             }
-
-            // Control Scaling
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Control Scaling", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = "Scales buttons, steppers, navigation targets & chips",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Text(
-                        text = "$controlPct%",
-                        style = MonoCodeStyle.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                Slider(
-                    value = controlScale,
-                    onValueChange = onControlScaleChange,
-                    valueRange = MIN_UI_SCALE..MAX_UI_SCALE,
-                    steps = 9,
-                    modifier = Modifier.testTag("control_scale_slider"),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    NumericStepperBox(
-                        label = "Control %",
-                        value = controlPct,
-                        min = 85,
-                        max = 135,
-                        onValueChange = { pct -> onControlScaleChange((pct / 100f).coerceIn(MIN_UI_SCALE, MAX_UI_SCALE)) },
-                        testTagPrefix = "control_scale_stepper",
-                        modifier = Modifier.weight(1f),
-                    )
-                    Row(
-                        modifier = Modifier
-                            .weight(1.2f)
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        scalePresetPercents.forEach { preset ->
-                            FilterChip(
-                                selected = kotlin.math.abs(controlPct - preset) <= 2,
-                                onClick = { onControlScaleChange(preset / 100f) },
-                                label = { Text("$preset%") },
-                            )
-                        }
-                    }
-                }
-            }
-
-            HorizontalDivider()
-
-            // Menu & Typography Scaling
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Menu & Text Scaling", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            text = "Scales navigation menus, dropdown labels & card headings",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Text(
-                        text = "$menuPct%",
-                        style = MonoCodeStyle.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-                Slider(
-                    value = menuScale,
-                    onValueChange = onMenuScaleChange,
-                    valueRange = MIN_UI_SCALE..MAX_UI_SCALE,
-                    steps = 9,
-                    modifier = Modifier.testTag("menu_scale_slider"),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    NumericStepperBox(
-                        label = "Menu %",
-                        value = menuPct,
-                        min = 85,
-                        max = 135,
-                        onValueChange = { pct -> onMenuScaleChange((pct / 100f).coerceIn(MIN_UI_SCALE, MAX_UI_SCALE)) },
-                        testTagPrefix = "menu_scale_stepper",
-                        modifier = Modifier.weight(1f),
-                    )
-                    Row(
-                        modifier = Modifier
-                            .weight(1.2f)
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        scalePresetPercents.forEach { preset ->
-                            FilterChip(
-                                selected = kotlin.math.abs(menuPct - preset) <= 2,
-                                onClick = { onMenuScaleChange(preset / 100f) },
-                                label = { Text("$preset%") },
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Live Preview Strip
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth(),
+            TextButton(
+                onClick = onResetScaling,
+                modifier = Modifier.testTag("settings_reset_scale_button"),
             ) {
-                Row(
-                    modifier = Modifier.padding(10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Live Menu Text Sample",
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                    FilledTonalButton(
-                        onClick = {},
-                        modifier = Modifier.height(adaptive.scaledControl(38.dp, minDp = 32.dp)),
-                    ) {
-                        Text("Control Button")
-                    }
-                }
+                Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Reset")
             }
         }
+
+        ScaleControlBlock(
+            title = "Controls",
+            percent = controlPct,
+            value = controlScale,
+            sliderTag = "control_scale_slider",
+            stepperPrefix = "control_scale_stepper",
+            stepperLabel = "Control %",
+            onValueChange = onControlScaleChange,
+        )
+
+        HorizontalDivider()
+
+        ScaleControlBlock(
+            title = "Menus & Text",
+            percent = menuPct,
+            value = menuScale,
+            sliderTag = "menu_scale_slider",
+            stepperPrefix = "menu_scale_stepper",
+            stepperLabel = "Menu %",
+            onValueChange = onMenuScaleChange,
+        )
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BluetoothSyncSection(
+private fun BluetoothSyncCard(
     activeMap: WarehouseMapEntity?,
     allMaps: List<WarehouseMapEntity>,
     mapItemCounts: Map<Long, Int>,
@@ -474,126 +406,98 @@ private fun BluetoothSyncSection(
     onOpenBluetoothSyncForMap: (WarehouseMapEntity) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("settings_bluetooth_sync_card"),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+    SettingsCardFrame(modifier = modifier.testTag("settings_bluetooth_sync_card")) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = if (bluetoothSyncState.isHosting) {
-                        Icons.Rounded.BluetoothConnected
-                    } else {
-                        Icons.Rounded.Bluetooth
-                    },
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Peer-to-Peer Bluetooth Sync", style = MaterialTheme.typography.titleMedium)
+            Icon(
+                imageVector = if (bluetoothSyncState.isHosting) Icons.Rounded.BluetoothConnected else Icons.Rounded.Bluetooth,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Bluetooth Sync", style = MaterialTheme.typography.titleMedium)
+                if (bluetoothSyncState.isHosting) {
                     Text(
-                        text = if (bluetoothSyncState.isHosting) {
-                            "Encrypted listener active • Security Code ${bluetoothSyncState.hostingPin}"
-                        } else {
-                            "Sync floorplan catalogs offline between two BayRoute devices"
-                        },
+                        text = "Listening • Code ${bluetoothSyncState.hostingPin}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (bluetoothSyncState.isHosting) ReturnEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = ReturnEmerald,
                     )
                 }
             }
+        }
 
-            if (activeMap != null) {
-                val syncedMs = activeMap.lastBluetoothSyncAt
-                Surface(
-                    color = if (syncedMs != null) ReturnEmeraldBgLight.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(
-                        1.dp,
-                        if (syncedMs != null) ReturnEmerald.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
+        if (activeMap != null) {
+            val syncedMs = activeMap.lastBluetoothSyncAt
+            Surface(
+                color = if (syncedMs != null) ReturnEmeraldBgLight.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (syncedMs != null) ReturnEmerald.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = "Active Floorplan: ${activeMap.name} (${activeMap.storeCode})",
-                            style = MaterialTheme.typography.titleSmall,
-                        )
-                        Text(
-                            text = if (syncedMs != null) {
-                                val whenText = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(syncedMs))
-                                "Last synced $whenText" +
-                                    if (!activeMap.lastSyncedPeerName.isNullOrBlank()) " with ${activeMap.lastSyncedPeerName}" else ""
-                            } else {
-                                "${mapItemCounts[activeMap.id] ?: 0} local catalog items • Ready for offline Bluetooth sync"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (syncedMs != null) ReturnEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    Text(
+                        text = "${activeMap.name} (${activeMap.storeCode})",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        text = if (syncedMs != null) {
+                            val whenText = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(syncedMs))
+                            "Synced $whenText" +
+                                if (!activeMap.lastSyncedPeerName.isNullOrBlank()) " • ${activeMap.lastSyncedPeerName}" else ""
+                        } else {
+                            "${mapItemCounts[activeMap.id] ?: 0} items • Ready to sync"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (syncedMs != null) ReturnEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
 
-                        Button(
-                            onClick = { onOpenBluetoothSyncForMap(activeMap) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_open_bluetooth_sync_button"),
-                        ) {
-                            Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Sync Catalog via Bluetooth")
-                        }
+                    Button(
+                        onClick = { onOpenBluetoothSyncForMap(activeMap) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_open_bluetooth_sync_button"),
+                    ) {
+                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Sync via Bluetooth")
                     }
                 }
             }
+        }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Include floorplan layout",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = includeFloorplanByDefault,
+                onCheckedChange = onIncludeFloorplanChange,
+                modifier = Modifier.testTag("settings_bt_include_floorplan_switch"),
+            )
+        }
+
+        if (allMaps.size > 1) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Include floorplan layout by default", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = "Send racks, walls & custom tags alongside items when initiating Bluetooth sync",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = includeFloorplanByDefault,
-                    onCheckedChange = onIncludeFloorplanChange,
-                    modifier = Modifier.testTag("settings_bt_include_floorplan_switch"),
-                )
-            }
-
-            if (allMaps.size > 1) {
-                Text(
-                    text = "Other Floorplans",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    allMaps.filter { it.id != activeMap?.id }.forEach { map ->
-                        OutlinedButton(
-                            onClick = { onOpenBluetoothSyncForMap(map) },
-                        ) {
-                            Text("${map.storeCode} (${mapItemCounts[map.id] ?: 0})")
-                        }
+                allMaps.filter { it.id != activeMap?.id }.forEach { map ->
+                    OutlinedButton(onClick = { onOpenBluetoothSyncForMap(map) }) {
+                        Text("${map.storeCode} (${mapItemCounts[map.id] ?: 0})")
                     }
                 }
             }
@@ -602,191 +506,124 @@ private fun BluetoothSyncSection(
 }
 
 @Composable
-private fun OfflineSecuritySection(
+private fun SecurityCard(
     requireApproval: Boolean,
     onRequireApprovalChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("settings_security_card"),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+    SettingsCardFrame(modifier = modifier.testTag("settings_security_card")) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(Icons.Rounded.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Offline & Transfer Security", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = "100% local execution with zero cloud accounts or internet permissions",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = ReturnEmerald,
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Confirm incoming Bluetooth syncs", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = "Require explicit on-screen approval before applying received items",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = requireApproval,
-                    onCheckedChange = onRequireApprovalChange,
-                    modifier = Modifier.testTag("settings_require_bt_approval_switch"),
+            Icon(Icons.Rounded.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Privacy & Security", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = "Offline only • No internet or cloud login",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ReturnEmerald,
                 )
             }
+        }
 
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            Icons.Rounded.VerifiedUser,
-                            contentDescription = null,
-                            tint = ReturnEmerald,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = "Active Security Protections",
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                    }
-                    Text(
-                        text = "• Zero Cloud Exposure: No internet permissions, external servers, or Google Sign-In\n" +
-                            "• Mutual Bluetooth Auth: Encrypted RFCOMM, 6-digit one-time code, SHA-256 nonces, HMAC-SHA256 verification & 3-strike code rotation\n" +
-                            "• Storage & Input Defense: Cloud backup disabled, 8 MB/10 MB frame & XML bounds, private image paths stripped & field sanitization",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Confirm incoming syncs",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = requireApproval,
+                onCheckedChange = onRequireApprovalChange,
+                modifier = Modifier.testTag("settings_require_bt_approval_switch"),
+            )
         }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DisplayAndRouteSection(
+private fun DisplayCard(
     darkOverride: Boolean?,
     routeFlowColorHex: String,
     onDarkModeOverrideChange: (Boolean?) -> Unit,
     onRouteColorChange: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+    SettingsCardFrame(modifier = modifier) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(Icons.Rounded.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Text("Display & Active Route Color", style = MaterialTheme.typography.titleMedium)
-            }
+            Icon(Icons.Rounded.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Text("Display", style = MaterialTheme.typography.titleMedium)
+        }
 
-            Text(
-                text = "Theme Mode",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Text("Theme", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = darkOverride == null,
+                onClick = { onDarkModeOverrideChange(null) },
+                label = { Text("System") },
             )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FilterChip(
-                    selected = darkOverride == null,
-                    onClick = { onDarkModeOverrideChange(null) },
-                    label = { Text("System") },
-                )
-                FilterChip(
-                    selected = darkOverride == false,
-                    onClick = { onDarkModeOverrideChange(false) },
-                    label = { Text("Light") },
-                )
-                FilterChip(
-                    selected = darkOverride == true,
-                    onClick = { onDarkModeOverrideChange(true) },
-                    label = { Text("High-Contrast Dark") },
-                )
-            }
+            FilterChip(
+                selected = darkOverride == false,
+                onClick = { onDarkModeOverrideChange(false) },
+                label = { Text("Light") },
+            )
+            FilterChip(
+                selected = darkOverride == true,
+                onClick = { onDarkModeOverrideChange(true) },
+                label = { Text("Dark") },
+            )
+        }
 
-            Text(
-                text = "Map Route Flow Color",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                RouteColorPresets.options.forEach { preset ->
-                    val selected = routeFlowColorHex.equals(preset.hex, ignoreCase = true)
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onRouteColorChange(preset.hex) },
-                        label = { Text(preset.label) },
-                        leadingIcon = {
-                            Box(
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .background(Color(RoutePathGeometry.parseColorInt(preset.hex)), CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (selected) {
-                                    Icon(
-                                        Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(11.dp),
-                                    )
-                                }
+        Text("Route Color", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            RouteColorPresets.options.forEach { preset ->
+                val selected = routeFlowColorHex.equals(preset.hex, ignoreCase = true)
+                FilterChip(
+                    selected = selected,
+                    onClick = { onRouteColorChange(preset.hex) },
+                    label = { Text(preset.label) },
+                    leadingIcon = {
+                        Box(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .background(Color(RoutePathGeometry.parseColorInt(preset.hex)), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (selected) {
+                                Icon(
+                                    Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(11.dp),
+                                )
                             }
-                        },
-                    )
-                }
+                        }
+                    },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun ScannerAndCartSection(
+private fun ScannerCartCard(
     continuousScanToCart: Boolean,
     coldPriorityFirst: Boolean,
     activeMapName: String,
@@ -795,77 +632,64 @@ private fun ScannerAndCartSection(
     onOpenWarehouseManager: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+    SettingsCardFrame(modifier = modifier) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Text("Scanner & Cart", style = MaterialTheme.typography.titleMedium)
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Auto-add scans to cart",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(checked = continuousScanToCart, onCheckedChange = onContinuousScanChange)
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Text("Scanner, Cart & Maps", style = MaterialTheme.typography.titleMedium)
+                Icon(Icons.Rounded.AcUnit, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(18.dp))
+                Text("Cold items first", style = MaterialTheme.typography.bodyMedium)
             }
+            Switch(checked = coldPriorityFirst, onCheckedChange = onColdPriorityChange)
+        }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Continuous Scan-to-Cart", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = "Queue matched barcodes straight onto your 6-wheel cart",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = continuousScanToCart,
-                    onCheckedChange = onContinuousScanChange,
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(Icons.Rounded.AcUnit, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary, modifier = Modifier.size(18.dp))
-                    Column {
-                        Text("Cold-Chain Priority Routing", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            text = "Route perishable cooler/freezer stops before ambient shelves",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                Switch(
-                    checked = coldPriorityFirst,
-                    onCheckedChange = onColdPriorityChange,
-                )
-            }
-
-            FilledTonalButton(
-                onClick = onOpenWarehouseManager,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(Icons.Rounded.Storefront, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Manage Warehouse Maps ($activeMapName)")
-            }
+        FilledTonalButton(
+            onClick = onOpenWarehouseManager,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.Rounded.Storefront, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Manage Maps ($activeMapName)")
         }
     }
+}
+
+@Composable
+private fun BetaFooter(modifier: Modifier = Modifier) {
+    Text(
+        text = "BayRoute v${BuildConfig.VERSION_NAME} Beta • Offline only",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+    )
 }

@@ -32,12 +32,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Label
 import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.AddBox
 import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowLeft
-import androidx.compose.material.icons.rounded.ArrowRight
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.CenterFocusStrong
@@ -48,7 +49,6 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.GridOn
-import androidx.compose.material.icons.rounded.Label
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Star
@@ -1565,7 +1565,7 @@ private fun ZoneInspectorCard(
                             .heightIn(min = 42.dp)
                             .testTag("zone_move_left"),
                     ) {
-                        Icon(Icons.Rounded.ArrowLeft, contentDescription = "Move left")
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Move left")
                     }
                     FilledTonalIconButton(
                         onClick = {
@@ -1598,7 +1598,7 @@ private fun ZoneInspectorCard(
                             .heightIn(min = 42.dp)
                             .testTag("zone_move_right"),
                     ) {
-                        Icon(Icons.Rounded.ArrowRight, contentDescription = "Move right")
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Move right")
                     }
                 }
             }
@@ -1918,7 +1918,7 @@ private fun StartLocationInspectorCard(
                     },
                     modifier = Modifier.weight(1f).heightIn(min = 42.dp),
                 ) {
-                    Icon(Icons.Rounded.ArrowLeft, contentDescription = "Move left")
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, contentDescription = "Move left")
                 }
                 FilledTonalIconButton(
                     onClick = {
@@ -1942,7 +1942,7 @@ private fun StartLocationInspectorCard(
                     },
                     modifier = Modifier.weight(1f).heightIn(min = 42.dp),
                 ) {
-                    Icon(Icons.Rounded.ArrowRight, contentDescription = "Move right")
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Move right")
                 }
             }
 
@@ -1984,7 +1984,7 @@ private fun defaultSizeForZone(kind: ZoneKind, orientation: ElementOrientation):
 private fun toolIcon(tool: EditorTool) = when (tool) {
     EditorTool.SELECT -> Icons.Rounded.TouchApp
     EditorTool.ADD_ZONE -> Icons.Rounded.AddBox
-    EditorTool.ADD_AISLE -> Icons.Rounded.Label
+    EditorTool.ADD_AISLE -> Icons.AutoMirrored.Rounded.Label
     EditorTool.ADD_START -> Icons.Rounded.MyLocation
     EditorTool.PIN_ITEM -> Icons.Rounded.PushPin
 }

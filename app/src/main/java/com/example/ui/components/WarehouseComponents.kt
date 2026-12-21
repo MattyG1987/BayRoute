@@ -136,7 +136,7 @@ fun ItemTagBadges(
         }
         if (item.isPerishable) {
             StatusPill(
-                text = "COLD CHAIN",
+                text = "COLD",
                 containerColor = ColdChainBgLight,
                 contentColor = ColdChainCyan,
                 icon = {
@@ -150,7 +150,7 @@ fun ItemTagBadges(
         }
         if (item.isBulky) {
             StatusPill(
-                text = "BULKY / BOTTOM CART",
+                text = "BULKY",
                 containerColor = BulkySlate.copy(alpha = 0.14f),
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 icon = {
@@ -283,11 +283,11 @@ fun ManualUpcDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.widthIn(max = 520.dp),
         icon = { Icon(imageVector = Icons.Rounded.QrCode2, contentDescription = null) },
-        title = { Text("Enter UPC or Item SKU") },
+        title = { Text("Enter Barcode / SKU") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Enter UPC-A, UPC-E, EAN-13, EAN-8, ITF-14, Code 128, Code 39, or club item SKU.",
+                    text = "UPC, EAN, ITF-14, Code 128/39, or item SKU.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -357,7 +357,7 @@ fun ManualUpcDialog(
                 enabled = code.isNotBlank(),
                 modifier = Modifier.testTag("manual_upc_lookup_button"),
             ) {
-                Text("Locate Item")
+                Text("Find Item")
             }
         },
         dismissButton = {
@@ -500,7 +500,7 @@ fun ItemEditorBottomSheet(
                     tint = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = if (existingItem != null) "Update Shelf & Endcap Location" else "Register Offline Warehouse Item",
+                    text = if (existingItem != null) "Edit Item Location" else "Add Item",
                     style = MaterialTheme.typography.titleLarge,
                 )
             }
@@ -728,7 +728,7 @@ fun ItemEditorBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Cold-Chain / Perishable Priority", style = MaterialTheme.typography.bodyMedium)
+                Text("Cold / Perishable", style = MaterialTheme.typography.bodyMedium)
                 Switch(checked = isPerishable, onCheckedChange = { isPerishable = it })
             }
             Row(
@@ -736,7 +736,7 @@ fun ItemEditorBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Heavy / Bulky (6-Wheel Cart Bottom)", style = MaterialTheme.typography.bodyMedium)
+                Text("Heavy / Bulky", style = MaterialTheme.typography.bodyMedium)
                 Switch(checked = isBulky, onCheckedChange = { isBulky = it })
             }
             if (existingItem == null) {
@@ -745,7 +745,7 @@ fun ItemEditorBottomSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Add to 6-Wheel Cart immediately", style = MaterialTheme.typography.bodyMedium)
+                    Text("Add to cart", style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = addToCart, onCheckedChange = { addToCart = it })
                 }
             }
@@ -788,11 +788,11 @@ fun ItemEditorBottomSheet(
                             ) {
                                 Text(
                                     text = if (selectedElement != null) {
-                                        "Element: ${selectedElement.label} (${selectedElement.xStart}..${selectedElement.xEnd}, ${selectedElement.yStart}..${selectedElement.yEnd})"
+                                        "${selectedElement.label} (${selectedElement.xStart}..${selectedElement.xEnd}, ${selectedElement.yStart}..${selectedElement.yEnd})"
                                     } else if (elements.isNotEmpty()) {
-                                        "Select Floorplan Element (${elements.size} available)"
+                                        "Pick map element (${elements.size})"
                                     } else {
-                                        "Select Floorplan Element (Custom Coordinates)"
+                                        "Custom coordinates"
                                     },
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -939,7 +939,7 @@ fun ItemEditorBottomSheet(
                         .testTag("save_item_button"),
                 ) {
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(if (existingItem != null) "Save Location" else "Save Offline")
+                    Text(if (existingItem != null) "Save" else "Add Item")
                 }
             }
         }
@@ -984,13 +984,13 @@ fun NumericStepperBox(
                     onClick = { onValueChange((value - 1).coerceIn(min, max)) },
                     enabled = value > min,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(48.dp)
                         .testTag("${testTagPrefix}_decrease"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Remove,
                         contentDescription = "Decrease $label",
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
                 OutlinedTextField(
@@ -1013,13 +1013,13 @@ fun NumericStepperBox(
                     onClick = { onValueChange((value + 1).coerceIn(min, max)) },
                     enabled = value < max,
                     modifier = Modifier
-                        .size(36.dp)
+                        .size(48.dp)
                         .testTag("${testTagPrefix}_increase"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
                         contentDescription = "Increase $label",
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }

@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -184,7 +185,7 @@ fun CatalogScreen(
                                 )
                                 if (!adaptive.isCompactHeight) {
                                     Text(
-                                        text = "${items.size} of $totalCatalogCount warehouse SKUs indexed offline",
+                                        text = "${items.size}/$totalCatalogCount items",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -232,7 +233,7 @@ fun CatalogScreen(
                                     style = MaterialTheme.typography.titleLarge,
                                 )
                                 Text(
-                                    text = "${items.size} of $totalCatalogCount warehouse SKUs indexed offline",
+                                    text = "${items.size}/$totalCatalogCount items",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -275,7 +276,7 @@ fun CatalogScreen(
                         FilterChip(
                             selected = onlyEndcaps,
                             onClick = onToggleEndcaps,
-                            label = { Text("Endcaps & Alley") },
+                            label = { Text("Endcaps") },
                             leadingIcon = {
                                 Icon(Icons.Rounded.Bookmark, contentDescription = null, modifier = Modifier.size(16.dp))
                             },
@@ -284,7 +285,7 @@ fun CatalogScreen(
                         FilterChip(
                             selected = onlyPerishable,
                             onClick = onTogglePerishable,
-                            label = { Text("Cold Chain") },
+                            label = { Text("Cold") },
                             leadingIcon = {
                                 Icon(Icons.Rounded.AcUnit, contentDescription = null, modifier = Modifier.size(16.dp))
                             },
@@ -327,6 +328,12 @@ fun CatalogScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Button(onClick = { showAddSheet = true }) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(stringResource(R.string.catalog_add_item))
+                        }
                     }
                     FloatingActionButton(
                         onClick = { showAddSheet = true },
@@ -405,14 +412,14 @@ fun CatalogScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "SELECTED ITEM DETAIL",
+                                text = "ITEM DETAILS",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
                             )
                             TextButton(onClick = { onOpenItemInfo(selectedItem) }) {
                                 Icon(Icons.Rounded.OpenInFull, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Full Screen Barcode")
+                                Text("Full Barcode")
                             }
                         }
 
@@ -571,7 +578,7 @@ private fun OfflineDbBadge() {
                 modifier = Modifier.size(16.dp),
             )
             Text(
-                text = "OFFLINE DB",
+                text = "OFFLINE",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
@@ -682,7 +689,7 @@ private fun CatalogItemCard(
                     Icon(Icons.Rounded.AddShoppingCart, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (qtyInCart > 0) "In Cart ($qtyInCart) +1" else "Add to Cart",
+                        text = if (qtyInCart > 0) "In Cart ($qtyInCart) +" else "Add",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )

@@ -98,12 +98,12 @@ fun ScannableBarcodeCard(
                     )
                     Column {
                         Text(
-                            text = "SCAN TO ADD TO CUSTOMER'S CART",
+                            text = "POS BARCODE",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.primary,
                         )
                         Text(
-                            text = "Hold up to POS register or handheld scanner",
+                            text = "Hold up to scanner",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -112,12 +112,12 @@ fun ScannableBarcodeCard(
                 IconButton(
                     onClick = { showFullScreen = true },
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(48.dp)
                         .testTag("barcode_fullscreen_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Fullscreen,
-                        contentDescription = "Enlarge barcode for register scanner",
+                        contentDescription = "Enlarge barcode",
                     )
                 }
             }

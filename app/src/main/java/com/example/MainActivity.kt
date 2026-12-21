@@ -781,8 +781,6 @@ private fun BayRouteApp(
             defaultIncludeFloorplan = settings.includeFloorplanInBluetoothSync,
             onDismiss = { bluetoothSyncTargetMapId = null },
             onRefreshStatus = viewModel::refreshBluetoothStatus,
-            onStartDiscovery = viewModel::startBluetoothDiscovery,
-            onStopDiscovery = viewModel::stopBluetoothDiscovery,
             onStartHosting = viewModel::startBluetoothHosting,
             onStopHosting = viewModel::stopBluetoothHosting,
             onRotatePin = viewModel::rotateBluetoothPin,

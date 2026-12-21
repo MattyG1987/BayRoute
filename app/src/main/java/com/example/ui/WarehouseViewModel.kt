@@ -831,14 +831,6 @@ class WarehouseViewModel(application: Application) : AndroidViewModel(applicatio
         bluetoothSyncManager.refreshStatus()
     }
 
-    fun startBluetoothDiscovery() {
-        bluetoothSyncManager.startDiscovery()
-    }
-
-    fun stopBluetoothDiscovery() {
-        bluetoothSyncManager.stopDiscovery()
-    }
-
     fun rotateBluetoothPin() {
         bluetoothSyncManager.rotateHostingPin()
     }

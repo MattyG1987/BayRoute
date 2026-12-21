@@ -57,11 +57,11 @@ fun XmlExportScopeDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.widthIn(max = 480.dp),
         icon = { Icon(Icons.Rounded.Code, contentDescription = null) },
-        title = { Text("Export XML Data") },
+        title = { Text("Export XML") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Export $mapName ($storeCode) to an editable XML file.",
+                    text = "Export $mapName ($storeCode).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -85,7 +85,7 @@ fun XmlExportScopeDialog(
             ) {
                 Icon(Icons.Rounded.Code, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Save .XML File")
+                Text("Save XML")
             }
         },
         dismissButton = {
@@ -139,27 +139,27 @@ fun XmlImportPreviewDialog(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            text = "DETECTED XML CONTENTS",
+                            text = "XML CONTENTS",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
                         )
                         if (bundle.hasFloorplan && bundle.layout != null) {
                             Text(
-                                text = "Floorplan: ${bundle.layout.gridWidth}×${bundle.layout.gridHeight} • ${bundle.layout.zones.size} elements • ${bundle.layout.startLocations.size} start locations • ${bundle.layout.departments.size} depts",
+                                text = "Layout: ${bundle.layout.gridWidth}×${bundle.layout.gridHeight} • ${bundle.layout.zones.size} zones • ${bundle.layout.startLocations.size} starts",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         } else {
                             Text(
-                                text = "Floorplan: Not included in XML",
+                                text = "Layout: None",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         Text(
                             text = if (bundle.hasCatalog) {
-                                "Catalog: ${bundle.items.size} SKUs with aisle, shelf & grid positions"
+                                "Catalog: ${bundle.items.size} items"
                             } else {
-                                "Catalog: Not included in XML"
+                                "Catalog: None"
                             },
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -222,7 +222,7 @@ fun XmlImportPreviewDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Import Floorplan, Depts & Start Locations", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        Text("Import layout & departments", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                         Switch(checked = applyFloorplan, onCheckedChange = { applyFloorplan = it })
                     }
                 }
@@ -232,7 +232,7 @@ fun XmlImportPreviewDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text("Import ${bundle.items.size} Catalog Items", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        Text("Import ${bundle.items.size} items", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                         Switch(checked = applyCatalog, onCheckedChange = { applyCatalog = it })
                     }
                 }

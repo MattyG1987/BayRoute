@@ -6,10 +6,7 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothServerSocket
 import android.bluetooth.BluetoothSocket
-import android.content.BroadcastReceiver
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
@@ -55,8 +52,6 @@ data class BluetoothSyncUiState(
     val hasRequiredPermissions: Boolean = false,
     val localDeviceName: String = "BayRoute Device",
     val pairedDevices: List<BluetoothPeerDevice> = emptyList(),
-    val discoveredDevices: List<BluetoothPeerDevice> = emptyList(),
-    val isDiscovering: Boolean = false,
     val isHosting: Boolean = false,
     val hostingPin: String = "",
     val failedPinAttempts: Int = 0,
@@ -80,32 +75,9 @@ class BluetoothCatalogSyncManager(
 
         fun requiredConnectPermissions(): Array<String> {
             return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                arrayOf(
-                    android.Manifest.permission.BLUETOOTH_CONNECT,
-                    android.Manifest.permission.BLUETOOTH_SCAN,
-                    android.Manifest.permission.BLUETOOTH_ADVERTISE,
-                )
+                arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT)
             } else {
-                arrayOf(
-                    android.Manifest.permission.BLUETOOTH,
-                    android.Manifest.permission.BLUETOOTH_ADMIN,
-                )
-            }
-        }
-
-        fun requiredDiscoveryPermissions(): Array<String> {
-            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                arrayOf(
-                    android.Manifest.permission.BLUETOOTH_CONNECT,
-                    android.Manifest.permission.BLUETOOTH_SCAN,
-                    android.Manifest.permission.BLUETOOTH_ADVERTISE,
-                )
-            } else {
-                arrayOf(
-                    android.Manifest.permission.BLUETOOTH,
-                    android.Manifest.permission.BLUETOOTH_ADMIN,
-                    android.Manifest.permission.ACCESS_FINE_LOCATION,
-                )
+                arrayOf(android.Manifest.permission.BLUETOOTH)
             }
         }
     }
@@ -119,57 +91,10 @@ class BluetoothCatalogSyncManager(
 
     private var serverSocket: BluetoothServerSocket? = null
     private var serverJob: Job? = null
-    private var discoveryReceiverRegistered = false
     private var pendingApprovalDeferred: CompletableDeferred<Boolean>? = null
-
-    private val discoveryReceiver = object : BroadcastReceiver() {
-        @SuppressLint("MissingPermission")
-        override fun onReceive(ctx: Context?, intent: Intent?) {
-            when (intent?.action) {
-                BluetoothDevice.ACTION_FOUND -> {
-                    val device: BluetoothDevice? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
-                    }
-                    if (device != null && hasConnectPermission()) {
-                        val addr = device.address.orEmpty()
-                        if (!SecurityValidators.isValidBluetoothAddress(addr)) return
-                        val peer = BluetoothPeerDevice(
-                            name = SecurityValidators.sanitizeTextField(
-                                device.name ?: "Nearby Device ($addr)",
-                                64,
-                            ),
-                            address = addr,
-                            isBonded = device.bondState == BluetoothDevice.BOND_BONDED,
-                        )
-                        val existing = _state.value.discoveredDevices
-                        if (existing.none { it.address.equals(addr, ignoreCase = true) }) {
-                            _state.value = _state.value.copy(
-                                discoveredDevices = existing + peer,
-                            )
-                        }
-                    }
-                }
-                BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
-                    _state.value = _state.value.copy(isDiscovering = false)
-                }
-                BluetoothAdapter.ACTION_STATE_CHANGED -> {
-                    refreshStatus()
-                }
-            }
-        }
-    }
 
     fun hasConnectPermission(): Boolean {
         return requiredConnectPermissions().all { perm ->
-            ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
-        }
-    }
-
-    fun hasDiscoveryPermission(): Boolean {
-        return requiredDiscoveryPermissions().all { perm ->
             ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
         }
     }
@@ -220,57 +145,6 @@ class BluetoothCatalogSyncManager(
         )
     }
 
-    @SuppressLint("MissingPermission")
-    fun startDiscovery() {
-        refreshStatus()
-        val btAdapter = adapter ?: return
-        if (!btAdapter.isEnabled) {
-            _state.value = _state.value.copy(lastError = "Turn on Bluetooth before scanning nearby devices.")
-            return
-        }
-        if (!hasDiscoveryPermission()) {
-            _state.value = _state.value.copy(lastError = "Bluetooth permission is required to scan nearby devices.")
-            return
-        }
-        ensureReceiverRegistered()
-        if (btAdapter.isDiscovering) {
-            btAdapter.cancelDiscovery()
-        }
-        val started = runCatching { btAdapter.startDiscovery() }.getOrDefault(false)
-        _state.value = _state.value.copy(
-            isDiscovering = started,
-            discoveredDevices = emptyList(),
-            lastError = if (started) null else "Could not start nearby Bluetooth discovery.",
-            statusMessage = if (started) "Scanning nearby Bluetooth devices..." else null,
-        )
-    }
-
-    @SuppressLint("MissingPermission")
-    fun stopDiscovery() {
-        if (hasDiscoveryPermission()) {
-            runCatching {
-                if (adapter?.isDiscovering == true) adapter.cancelDiscovery()
-            }
-        }
-        _state.value = _state.value.copy(isDiscovering = false)
-    }
-
-    private fun ensureReceiverRegistered() {
-        if (discoveryReceiverRegistered) return
-        val filter = IntentFilter().apply {
-            addAction(BluetoothDevice.ACTION_FOUND)
-            addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
-            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
-        }
-        ContextCompat.registerReceiver(
-            context,
-            discoveryReceiver,
-            filter,
-            ContextCompat.RECEIVER_NOT_EXPORTED,
-        )
-        discoveryReceiverRegistered = true
-    }
-
     fun approveIncomingSync(approved: Boolean) {
         pendingApprovalDeferred?.complete(approved)
         _state.value = _state.value.copy(pendingIncomingRequest = null)
@@ -315,7 +189,7 @@ class BluetoothCatalogSyncManager(
             hostingPin = sessionPin,
             failedPinAttempts = 0,
             lastError = null,
-            statusMessage = "Listening on encrypted Bluetooth RFCOMM. Share code $sessionPin with your coworker.",
+            statusMessage = "Listening. Share code $sessionPin.",
         )
 
         serverJob = scope.launch(Dispatchers.IO) {
@@ -576,11 +450,10 @@ class BluetoothCatalogSyncManager(
             return@withContext Result.failure(IllegalArgumentException("Enter the 6-digit security code shown on the coworker's screen"))
         }
 
-        stopDiscovery()
         _state.value = _state.value.copy(
             isTransferring = true,
             lastError = null,
-            statusMessage = "Connecting over encrypted Bluetooth...",
+            statusMessage = "Connecting...",
         )
 
         var socket: BluetoothSocket? = null
@@ -711,12 +584,7 @@ class BluetoothCatalogSyncManager(
     }
 
     fun dispose() {
-        stopDiscovery()
         stopHosting()
-        if (discoveryReceiverRegistered) {
-            runCatching { context.unregisterReceiver(discoveryReceiver) }
-            discoveryReceiverRegistered = false
-        }
     }
 
     private fun writeFrame(output: DataOutputStream, bytes: ByteArray) {
