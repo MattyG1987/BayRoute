@@ -1,8 +1,44 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/ic_launcher_art_1796390878969"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="0.86"
+        android:scaleY="0.86"
+        android:translateY="0.75">
+
+        <!-- Upper barcode bars -->
+        <path
+            android:fillColor="#F57C00"
+            android:pathData="M31,31h3.5v12.5h-3.5z M36.5,31h1.5v12.5h-1.5z M40,31h3.5v12.5h-3.5z M46,31h1.5v12.5h-1.5z M49.5,31h4v12.5h-4z M55.5,31h1.5v12.5h-1.5z M59,31h3v12.5h-3z M64.5,31h3.5v12.5h-3.5z M70,31h1.5v12.5h-1.5z M73.5,31h3.5v12.5h-3.5z" />
+
+        <!-- Horizontal scan bar -->
+        <path
+            android:fillColor="#FF9100"
+            android:pathData="M30.25,45h47.5A1.25,1.25 0,0 1,79 46.25A1.25,1.25 0,0 1,77.75 47.5h-47.5A1.25,1.25 0,0 1,29 46.25A1.25,1.25 0,0 1,30.25 45z" />
+
+        <!-- Lower barcode bars framing the location pin -->
+        <path
+            android:fillColor="#F57C00"
+            android:pathData="M31,49h3.5v14.5h-3.5z M36.5,49h1.5v11.5h-1.5z M40,49h3.5v13h-3.5z M64.5,49h3.5v13h-3.5z M70,49h1.5v11.5h-1.5z M73.5,49h3.5v14.5h-3.5z" />
+
+        <!-- Location pin with transparent inner cutout -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M54,49.5C58.42,49.5 62,53.08 62,57.5C62,62.8 56.8,67.2 54,70.5C51.2,67.2 46,62.8 46,57.5C46,53.08 49.58,49.5 54,49.5zM54,53.9A3.6,3.6 0,1 0,54 61.1A3.6,3.6 0,1 0,54 53.9z" />
+
+        <!-- Symmetrical return route path below pin -->
+        <path
+            android:pathData="M48.5,69.5L41.5,69.5L36.5,75.5L71.5,75.5"
+            android:strokeWidth="3.2"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>
