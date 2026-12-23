@@ -1,4 +1,9 @@
-# BayRoute: Store & Map README
+# BayRoute: Store & Map
+
+| Scan | Catalog | Cart | Settings
+| :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/Screenshot_BayRoute_Scan.png" width="220"> | <img src="docs/screenshots/Screenshot_BayRoute_Catalog.png" width="220"> | <img src="docs/screenshots/Screenshot_BayRoute_Cart.png" width="220"> | <img src="docs/screenshots/Screenshot_BayRoute_Settings.png" width="220"> |
+
 Stop wasting time wandering aisles at the end of your shift. Find where items belong and the fastest path to put them back.
 BayRoute is a practical restocking and inventory mapping tool built by someone who actually works the floor and needs to quickly put items back from the store front end at the end of a shift. Scan product barcodes, pin their exact spots on a custom floorplan, and get the shortest route to reshelf everything fast.
 ## KEY FEATURES
@@ -17,6 +22,7 @@ This project is available under a dual-licensing model:
   1. [x] Personal & Noncommercial Use (Free)
 You are free to use, copy, modify, and share this software for personal, educational, or non-commercial purposes under the terms of the PolyForm Noncommercial License 1.0.0.\
 See the LICENSE.md file for the full legal text.
-  3. [ ] Commercial Use (Paid License Required) **Will be available after full release**\
+  3. [ ] Commercial Use (Paid License Required) \
+***Will be available after full release*** \
 Using this software for any commercial purpose—including internal retail, inventory, or warehouse operations, commercial distribution, or revenue-generating activities—is strictly prohibited without a valid Commercial License.
 To purchase a commercial license or inquire about business pricing, see COMMERCIAL_LICENSE.md or contact gallowayjmatthew87@gmail.com.
